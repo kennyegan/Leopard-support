@@ -35,6 +35,7 @@ export function TopBar(p: Props) {
    {p.accountsOn && <button type="button" className="icon-button" aria-label={p.historyOpen ? 'Hide conversations' : 'Show conversations'}
     aria-expanded={p.historyOpen} onClick={p.onToggleHistory}><SidebarIcon/></button>}
    <Link href="/" className="wordmark" aria-label="Leopard Support home"><LeopardMark size={28} tile/><span>Leopard Support</span></Link>
+   {pilot && <span className="status-chip">{p.runtime?.qualification_only ? 'Local qualification' : 'Private pilot'}</span>}
    {degraded && <span className="status-chip" role="status">Limited service</span>}
   </div>
   <div className="topbar-end">
@@ -59,10 +60,10 @@ export function TopBar(p: Props) {
        {p.runtime.provider === 'scripted' ? 'Offline scripted interpreter' : `Interpreter: ${p.runtime.provider}`}</small>}
      </div>}
      <Link className="popover-link" href="/team" onClick={() => setMenuOpen(false)}><ChartIcon/> Team results</Link>
-     {p.account && <button type="button" className="popover-link" onClick={() => { setMenuOpen(false); p.onSignOut(); }}><LogOutIcon/> Sign out</button>}
+     {(p.account || pilot) && <button type="button" className="popover-link" onClick={() => { setMenuOpen(false); p.onSignOut(); }}><LogOutIcon/> Sign out</button>}
     </div>}
    </div>
-   {p.accountsOn && p.accountReady && !p.account && <button type="button" className="primary sign-in-button" onClick={p.onSignIn}>Sign in</button>}
+   {!pilot && p.accountsOn && p.accountReady && !p.account && <button type="button" className="primary sign-in-button" onClick={p.onSignIn}>Sign in</button>}
   </div>
  </header>;
 }

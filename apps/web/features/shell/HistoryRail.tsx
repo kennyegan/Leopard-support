@@ -48,7 +48,7 @@ export function HistoryRail({open, signedIn, sessions, current, error, onClose, 
        <button type="button" className="history-item" aria-current={s.id === current ? 'page' : undefined} onClick={() => onSelect(s.id)}>
         <span className="history-title">{s.title}</span>
         {s.outcome === 'resolved' && <span className="history-tag">Resolved</span>}
-        {s.outcome === 'handoff' && <span className="history-tag handoff">Ticket</span>}
+        {s.outcome === 'handoff' && <span className="history-tag handoff">Draft</span>}
        </button>
        <button type="button" className="icon-button history-delete" aria-label={`Delete “${s.title}”`} onClick={() => setConfirming(s.id)}><TrashIcon/></button>
       </>}

@@ -52,16 +52,7 @@ export default function AccessGate() {
   return () => { cancelled = true; };
  }, [attempt]);
 
- if (status === 'ready') return <>
-  {runtime?.app_mode === 'pilot' && <div className="pilot-access">
-   <span>Private pilot · {runtime.qualification_only ? 'Local qualification' : 'Invited testers'}</span>
-   <button type="button" className="ghost small" onClick={async () => {
-    const r = await fetch('/api/auth/logout', {method: 'POST', headers: {'X-CSRF-Token': session.csrf}});
-    if (r.ok) { localStorage.removeItem(session.key); window.location.reload(); }
-   }}>Sign out</button>
-  </div>}
-  <AppShell initialRuntime={runtime}/>
- </>;
+ if (status === 'ready') return <AppShell initialRuntime={runtime}/>;
 
  return <main className="gate" id="main">
   <div className="gate-card">
@@ -73,7 +64,7 @@ export default function AccessGate() {
     <small>Our free hosting sleeps when nobody is using it. This usually takes under a minute.</small>
    </div>}
    {status === 'login' && <>
-    <p>Sign in with your invited account. Use sample issues only; do not enter passwords or personal information.</p>
+    <p>Sign in with your invited account. {runtime?.synthetic === false ? 'Use this pilot for the approved support topics.' : 'Use sample issues only.'} Do not enter passwords or personal information.</p>
     <a className="button" href="/api/auth/login">Sign in</a>
     {runtime?.support_contact && <small>Access help: {runtime.support_contact}</small>}
    </>}

@@ -10,7 +10,10 @@ import {TopBar} from './TopBar';
 const wide = '(min-width: 1100px)';
 
 export function AppShell({initialRuntime}: {initialRuntime: Runtime | null}) {
- const {ready, account} = useAccount();
+ const pilot = initialRuntime?.app_mode === 'pilot';
+ const {ready, account} = useAccount(!pilot);
+ const historyEnabled = pilot || accountsEnabled;
+ const signedIn = pilot || !!account;
  const [runtime, setRuntime] = useState(initialRuntime);
  const [historyOpen, setHistoryOpen] = useState(false);
  const [signInOpen, setSignInOpen] = useState(false);
@@ -35,7 +38,7 @@ export function AppShell({initialRuntime}: {initialRuntime: Runtime | null}) {
 
  // React to sign-in and sign-out: keep the open guest chat, then load saved history.
  useEffect(() => {
-  if (!ready) return;
+  if (!ready || pilot) return;
   const uid = account?.uid ?? null;
   if (uid === previousAccount.current) return;
   const wasSignedIn = previousAccount.current !== null;
@@ -50,7 +53,25 @@ export function AppShell({initialRuntime}: {initialRuntime: Runtime | null}) {
   } else if (wasSignedIn) {
    setSessions(null); setHistoryOpen(false); openChat('');
   }
- }, [ready, account, refresh, openChat]);
+ }, [ready, account, refresh, openChat, pilot]);
+
+ useEffect(() => {
+  if (!pilot) return;
+  let cancelled = false;
+  void accountApi.sessions().then(items => {
+   if (cancelled) return;
+   setSessions(items); setHistoryError('');
+   if (window.matchMedia(wide).matches) setHistoryOpen(true);
+  }).catch(() => { if (!cancelled) setHistoryError('Couldn’t load your conversations. Try again in a moment.'); });
+  return () => { cancelled = true; };
+ }, [pilot, refresh]);
+
+ async function signOut() {
+  if (!pilot) { await signIn.signOut(); return; }
+  const response = await fetch('/api/auth/logout', {method: 'POST', headers: {'X-CSRF-Token': storage.csrf}});
+  if (response.ok) { localStorage.removeItem(storage.key); window.location.reload(); }
+  else setHistoryError('Couldn’t sign out. Please try again.');
+ }
 
  async function remove(id: string) {
   try {
@@ -61,16 +82,16 @@ export function AppShell({initialRuntime}: {initialRuntime: Runtime | null}) {
  }
 
  return <div className={`shell${historyOpen ? ' history-open' : ''}`}>
-  {accountsEnabled && <HistoryRail open={historyOpen} signedIn={!!account} sessions={sessions} current={current} error={historyError}
+  {historyEnabled && <HistoryRail open={historyOpen} signedIn={signedIn} sessions={sessions} current={current} error={historyError}
    onClose={() => setHistoryOpen(false)} onSelect={openChat} onDelete={remove} onSignIn={() => setSignInOpen(true)}/>}
   <div className="stage">
-   <TopBar runtime={runtime} historyOpen={historyOpen} accountsOn={accountsEnabled} account={account} accountReady={ready}
+   <TopBar runtime={runtime} historyOpen={historyOpen} accountsOn={historyEnabled} account={account} accountReady={ready}
     mode={mode} modeLocked={!!current} busy={busy}
     onToggleHistory={() => setHistoryOpen(o => !o)} onNew={() => openChat('')} onSignIn={() => setSignInOpen(true)}
-    onSignOut={() => void signIn.signOut()} onMode={setMode}/>
+    onSignOut={() => void signOut()} onMode={setMode}/>
    <ChatWorkspace key={chatKey} runtime={runtime} onRuntime={setRuntime} mode={mode} onModeRestored={setMode}
-    onSession={setCurrent} onBusy={setBusy} onTurn={() => { if (account) void refresh(); }}/>
+    onSession={setCurrent} onBusy={setBusy} onTurn={() => { if (signedIn) void refresh(); }}/>
   </div>
-  {accountsEnabled && <SignInDialog open={signInOpen} onClose={() => setSignInOpen(false)}/>}
+  {!pilot && accountsEnabled && <SignInDialog open={signInOpen} onClose={() => setSignInOpen(false)}/>}
  </div>;
 }

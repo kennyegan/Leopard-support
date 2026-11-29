@@ -34,9 +34,10 @@ function describe(user: User): Account {
  return {uid: user.uid, name, detail: user.email || user.phoneNumber || '', initial: name.trim().charAt(0).toUpperCase() || '·', photo: user.photoURL};
 }
 
-export function useAccount() {
- const [state, setState] = useState<{ready: boolean; account: Account | null}>({ready: !accountsEnabled, account: null});
+export function useAccount(enabled = true) {
+ const [state, setState] = useState<{ready: boolean; account: Account | null}>({ready: !accountsEnabled || !enabled, account: null});
  useEffect(() => {
+  if (!enabled) { setAccountTokenProvider(async () => ''); return; }
   if (!accountsEnabled) return;
   let unsubscribe = () => {};
   let cancelled = false;
@@ -48,7 +49,7 @@ export function useAccount() {
    } catch { if (!cancelled) setState({ready: true, account: null}); }
   })();
   return () => { cancelled = true; unsubscribe(); };
- }, []);
+ }, [enabled]);
  return state;
 }
 
