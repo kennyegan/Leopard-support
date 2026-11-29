@@ -156,6 +156,16 @@ class State(Strict):
     problem_text: str = ""
     unavailable_details: list[str] = Field(default_factory=list)
     last_question_field: str | None = None
+    last_options: list[str] = Field(default_factory=list)
+    # Walkthrough steps the student confirmed with a button (Done, or "still not working" on the last one).
+    # Kept apart from steps_tried, which only holds attempts reported in the student's own words.
+    confirmed_steps: list[str] = Field(default_factory=list)
+    # TechSpot articles offered as a choice (title -> article id), the one picked,
+    # and the section being read when an article has no numbered procedure.
+    offered_guides: dict[str, str] = Field(default_factory=dict)
+    chosen_guide: str | None = None
+    reading: str | None = None
+    read_request: Literal["first", "next"] | None = None
     explanation_count: int = 0
     recent_dialogue: list[dict[str, str]] = Field(default_factory=list, exclude=True)
     interpretation_vocabulary: list[dict[str, str]] = Field(default_factory=list, exclude=True)
@@ -221,7 +231,10 @@ class Guide(Strict):
     is_synthetic: bool = True
     heading: str
     section_text: str
-    steps: list[str] = Field(default_factory=list, max_length=6)
+    steps: list[str] = Field(default_factory=list, max_length=12)
+    # Screenshot ids for each step (TechSpot articles only), and ones that belong to the section.
+    step_images: list[list[str]] = Field(default_factory=list)
+    images: list[str] = Field(default_factory=list)
     applicability: dict[str, str]
     score: float = 0
 
@@ -245,6 +258,7 @@ class Decision(Strict):
     question: str | None = None
     options: list[str] = Field(default_factory=list)
     guide_id: str | None = None
+    offered: dict[str, str] = Field(default_factory=dict)
     warning: bool = False
     response_kind: (
         Literal["guide", "question", "explanation", "status", "handoff", "service_error", "check"] | None
@@ -264,7 +278,7 @@ class FeedbackIn(Strict):
     session_id: str
     message_id: str
     snapshot_id: str
-    kind: Literal["rating", "fix", "question"]
+    kind: Literal["rating", "fix", "question", "experience"]
     value: Literal["yes", "no"]
     reason: str = Field(default="", max_length=100)
     comment: str = Field(default="", max_length=500)

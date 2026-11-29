@@ -12,6 +12,8 @@ def contextual_reply(state, extracted, text):
     if state.active_graph:
         return graph.contextual_reply(state, extracted, text)
     reply = text.lower().strip().rstrip(".!?")
+    if article_reply(state, extracted, text, reply) or chosen_option(state, extracted, reply) or walkthrough_reply(state, extracted, text, reply):
+        return
     if reply not in {"yes", "yep", "yeah", "no", "nope"}:
         return
     if not state.active_guide and not state.last_question_field:
@@ -39,6 +41,119 @@ def contextual_reply(state, extracted, text):
     ):
         extracted.step_result = "completed" if reply in {"yes", "yep", "yeah"} else "blocked"
         extracted.observation = f"{state.active_prompt} — {text}"
+
+
+READING = {"start from the beginning": "first", "next part": "next"}
+NONE_OF_THESE = "none of these"
+ANSWERED = "that answers it"
+
+
+def neutral(extracted):
+    extracted.intent = "support"
+    extracted.category = None
+    extracted.request_type = None
+    extracted.new_problem = False
+    extracted.details = type(extracted.details)()
+    extracted.installation_stage = None
+    extracted.step_result = "unknown"
+    extracted.outcome = "unknown"
+    extracted.observation = ""
+
+
+def article_reply(state, extracted, text, reply):
+    """Picking one of the offered TechSpot articles, or moving through one that is read in parts."""
+    if state.offered_guides:
+        chosen = next((i for title, i in state.offered_guides.items() if title.casefold().rstrip(".!?") == reply), None)
+        if not chosen and len(reply) >= 4:
+            # Typed instead of tapped: "library computers" still picks that article.
+            partial = [i for title, i in state.offered_guides.items() if reply in title.casefold()]
+            chosen = partial[0] if len(partial) == 1 else None
+        if chosen or reply == NONE_OF_THESE:
+            neutral(extracted)
+            state.chosen_guide = chosen
+            state.offered_guides = {}
+            return True
+    if state.reading and not state.active_guide:
+        if reply in READING:
+            neutral(extracted)
+            state.read_request = READING[reply]
+            return True
+        if reply == ANSWERED:
+            neutral(extracted)
+            extracted.outcome = "resolved"
+            extracted.resolution_evidence = text[:300]
+            return True
+    return False
+
+
+def quick_reply(state, text):
+    """A walkthrough button or one of the offered answers (explanations still go to the model)."""
+    if state.active_graph:
+        return False
+    reply = text.casefold().strip().rstrip(".!?")
+    if state.offered_guides and (
+        reply == NONE_OF_THESE or any(t.casefold().rstrip(".!?") == reply for t in state.offered_guides)
+    ):
+        return True
+    if state.reading and not state.active_guide and (reply in READING or reply == ANSWERED):
+        return True
+    if state.last_question_field and (
+        reply in ("i'm not sure", "not sure") or any(o.casefold().rstrip(".!?") == reply for o in state.last_options)
+    ):
+        return True
+    if state.active_guide and state.active_step < len(state.active_workflow):
+        return reply in state.active_workflow[state.active_step].get("replies", {})
+    return False
+
+
+def chosen_option(state, extracted, reply):
+    """A tapped answer to our own question is that fact, whatever the model made of it."""
+    field = state.last_question_field
+    if not field or field not in type(extracted.details).model_fields:
+        return False
+    if reply in ("i'm not sure", "not sure"):
+        extracted.intent = "unsure"
+        extracted.unavailable_details = [field]
+        return True
+    option = next((o for o in state.last_options if o.casefold().rstrip(".!?") == reply), None)
+    if not option:
+        return False
+    if field == "os" and option not in ("macOS", "Windows", "Linux", "iOS", "Android"):
+        return False
+    extracted.details = extracted.details.model_copy(update={field: option})
+    extracted.intent = "support"
+    extracted.new_problem = False
+    extracted.outcome = "unknown"
+    extracted.step_result = "unknown"
+    return True
+
+
+def walkthrough_reply(state, extracted, text, reply):
+    """Buttons on a TechSpot walkthrough step mean exactly what they say."""
+    if not state.active_guide or state.active_step >= len(state.active_workflow):
+        return False
+    node = state.active_workflow[state.active_step]
+    if not node.get("replies"):
+        return False
+    if reply == "explain this step":
+        extracted.intent = "explain"
+        return True
+    result = node["replies"].get(reply)
+    if not result:
+        return False
+    extracted.intent = "support"
+    extracted.category = None
+    extracted.request_type = None
+    extracted.new_problem = False
+    extracted.details = type(extracted.details)()
+    extracted.installation_stage = None
+    extracted.step_result = "completed" if result == "resolved" else result
+    extracted.outcome = result if result in ("resolved", "failed") else "unknown"
+    if result in ("completed", "resolved", "failed"):
+        state.confirmed_steps = list(dict.fromkeys(state.confirmed_steps + state.last_steps))
+    extracted.resolution_evidence = text[:300] if result == "resolved" else ""
+    extracted.observation = f"Step {state.active_step + 1}: {text}"[:300] if result == "blocked" else ""
+    return True
 
 
 def clear_workflow(state):

@@ -14,6 +14,8 @@ from .config import settings
 from .db import connection
 
 COOKIE = "__Host-techspot"
+# Reachable without an account even when ACCOUNT_DOMAIN is set.
+OPEN_PATHS = {"/api/auth/me", "/api/admin/stats", "/api/admin/operations"}
 router = APIRouter(prefix="/api/auth")
 
 
@@ -91,7 +93,10 @@ def principal(request: Request):
     if settings().app_mode == "demo":
         from .accounts import current_account
 
-        return current_account(request)
+        account = current_account(request)
+        if account is None and settings().account_domain and request.url.path not in OPEN_PATHS:
+            raise HTTPException(401, f"Sign in with your @{settings().account_domain} account to use Leopard Support.")
+        return account
     return getattr(request.state, "principal", None) or authenticate(request)
 
 

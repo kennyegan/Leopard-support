@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {canReportFix, type Reply} from '@/lib/api';
 import {ThumbDownIcon, ThumbUpIcon} from '@/components/Icons';
 
-export type FeedbackKind = 'rating' | 'fix' | 'question';
+export type FeedbackKind = 'rating' | 'fix' | 'question' | 'experience';
 type Props = {
  reply: Reply; ratings: Record<string, string>; busy: boolean; latest: boolean;
  onFeedback: (kind: FeedbackKind, value: string, reason?: string, comment?: string) => void;

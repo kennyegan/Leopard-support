@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     provider_fallback: bool = False
     openrouter_api_key: str = ""
     openrouter_model: str = "google/gemini-2.5-flash"
+    # Price ceilings (USD per million tokens) and timeout for OpenRouter conversational calls.
+    openrouter_max_prompt_price: float = 1
+    openrouter_max_completion_price: float = 5
+    openrouter_timeout: float = 15
+    # Some models require reasoning (Gemini 3.8 Flash, 2.5 Pro) or reject temperature (Claude Haiku 5.5).
+    openrouter_reasoning: Literal["off", "low", "medium", "high"] = "off"
+    openrouter_send_temperature: bool = True
     external_call_limit: int = 15
     dialogue_mode: str = "conversational"
     agent_mode: Literal["guided", "grounded"] = "guided"
@@ -53,6 +60,8 @@ class Settings(BaseSettings):
     embed_model_path: str = ""
     # Firebase project used for optional demo sign-in; empty disables accounts.
     firebase_project_id: str = ""
+    # When set (e.g. "wit.edu"), every conversation and guide requires a verified account in this domain.
+    account_domain: str = ""
 
     def validate_pilot(self):
         if self.agent_mode == "grounded" and self.dialogue_mode != "conversational":

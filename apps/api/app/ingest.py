@@ -1,4 +1,4 @@
-"""Explicit reviewed import. Campus material requires a private, explicitly enabled corpus."""
+"""Explicit reviewed import. Synthetic corpora, reviewed campus pilot corpora, and one approved TechSpot corpus for signed-in Wentworth users."""
 
 import csv
 import hashlib
@@ -15,6 +15,9 @@ from .models import Guide
 from .graph import validate_graph
 from .privacy import redact
 from .retrieval import MODEL, embedder, vector_literal
+
+REAL_AUDIENCE = "wentworth signed-in"
+TECHSPOT_ARTICLE = "https://techspot.wit.edu/techspot?id=kb_article_view&sysparm_article="
 
 
 class PlainHTML(HTMLParser):
@@ -90,10 +93,12 @@ def validate_corpus(corpus):
     cfg = settings()
     permission = corpus["permission"]
     campus = permission.get("audience") == "campus pilot"
+    real = permission.get("audience") == REAL_AUDIENCE
     if permission.get("audience") not in {
         "local demo",
         "private synthetic pilot",
         "campus pilot",
+        REAL_AUDIENCE,
     } or not permission.get("approved_by"):
         raise ValueError("Explicit source permission required")
     if campus and (
@@ -106,6 +111,8 @@ def validate_corpus(corpus):
         raise ValueError(
             "Campus import requires explicit corpus, host and security approval in grounded pilot mode"
         )
+    if real and not cfg.account_domain:
+        raise ValueError("The TechSpot corpus is only served behind ACCOUNT_DOMAIN sign-in")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", corpus["version"]):
         raise ValueError("Invalid corpus version")
     if not 1 <= len(corpus["guides"]) <= 1000:
@@ -116,7 +123,10 @@ def validate_corpus(corpus):
         if article["id"] in seen or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", article["id"]):
             raise ValueError("Article IDs must be unique URL-safe identifiers")
         seen.add(article["id"])
-        if not campus and (
+        if real:
+            if article.get("is_synthetic") or not article["source_url"].startswith(TECHSPOT_ARTICLE):
+                raise ValueError("The approved real corpus accepts TechSpot articles only")
+        elif not campus and (
             not article.get("is_synthetic") or article["source_url"] != "demo://" + article["id"]
         ):
             raise ValueError("This anonymous MVP import accepts synthetic local sources only")
@@ -152,7 +162,8 @@ def validate_corpus(corpus):
                     ensure_ascii=False,
                 )
             )
-            if redact(raw) != raw or re.search(
+            # Real articles publish TechSpot's own contact details, so only synthetic text must be redaction-clean.
+            if (not real and redact(raw) != raw) or re.search(
                 r"ignore (?:all |previous |system )*instructions|system prompt|exfiltrat", raw, re.I
             ):
                 raise ValueError("Unsafe guide content requires review")
@@ -172,6 +183,8 @@ def validate_corpus(corpus):
                 heading=section["heading"],
                 section_text=section["text"],
                 steps=steps,
+                step_images=section.get("step_images", []),
+                images=section.get("images", []),
                 applicability=article["applicability"],
                 request_types=article.get("request_types", ["troubleshoot"]),
                 references=article.get("references", []),
@@ -209,6 +222,8 @@ def validate_corpus(corpus):
                     raise ValueError("Unreviewed reference host")
             if any(i < 0 or i >= len(g.steps) for w in g.workflow for i in w.indexes):
                 raise ValueError("Workflow references nonexistent source steps")
+            if g.step_images and len(g.step_images) != len(g.steps):
+                raise ValueError("Step screenshots must line up with the steps")
             records.append((g, index))
     return records
 
@@ -221,12 +236,24 @@ def ingest(path=None):
             "synthetic-2026-10-v3": "diagnostic.json",
             "synthetic-2026-10-v4": "pilot.json",
             "synthetic-campus-flow-v1": "campus_flow.json",
+            # Kept in the private repository only; see README.
+            "techspot-public-2026-10-27-r3": "../techspot_public/techspot-public-2026-10-27-r3.json",
         }[settings().corpus_version]
         path = ROOT / "fixtures/synthetic_guides" / filename
     corpus = load(Path(path))
     records = validate_corpus(corpus)
     permission = corpus["permission"]
+    real = permission["audience"] == REAL_AUDIENCE
     digest = hashlib.sha256(json.dumps(corpus, sort_keys=True).encode()).hexdigest()
+    pictures = {}
+    for g, _ in records:
+        for ident in [i for row in g.step_images for i in row] + g.images:
+            if not real or not re.fullmatch(r"[0-9a-f]{32}", ident):
+                raise ValueError("Screenshots are only accepted for TechSpot articles")
+            file = Path(path).parent / "images" / f"{ident}.webp"
+            if not file.exists():
+                raise ValueError(f"Missing screenshot {ident}")
+            pictures[ident] = file.read_bytes()
     migrate()
     with connection() as conn:
         old = conn.execute(
@@ -266,8 +293,8 @@ def ingest(path=None):
                 ),
             )
             conn.execute(
-                """INSERT INTO sections(id,corpus_version,article_id,heading,section_text,steps,embedding,applicability,chunk_index,content_hash,request_types,reference_links,workflow,workflow_version,intake,routing,content_kind)
-              VALUES(%s,%s,%s,%s,%s,%s,%s::vector,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                """INSERT INTO sections(id,corpus_version,article_id,heading,section_text,steps,embedding,applicability,chunk_index,content_hash,request_types,reference_links,workflow,workflow_version,intake,routing,content_kind,step_images,images)
+              VALUES(%s,%s,%s,%s,%s,%s,%s::vector,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (
                     g.id,
                     g.corpus_version,
@@ -286,7 +313,14 @@ def ingest(path=None):
                     Jsonb([q.model_dump() for q in g.intake]),
                     Jsonb(g.routing),
                     g.content_kind,
+                    Jsonb(g.step_images),
+                    Jsonb(g.images),
                 ),
+            )
+        for ident, data in pictures.items():
+            conn.execute(
+                "INSERT INTO kb_images(corpus_version,id,content_type,data) VALUES(%s,%s,'image/webp',%s)",
+                (corpus["version"], ident, data),
             )
     return {
         "version": corpus["version"],

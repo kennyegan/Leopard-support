@@ -223,6 +223,16 @@ The default browser suite (`chat`, `audit`) expects the classic dialogue: `DIALO
 
    The API stores only the Firebase user ID, not email addresses or phone numbers. Guests can still chat; when they sign in, their open conversation moves into their history.
 
+6. **Real TechSpot articles (optional).** `fixtures/techspot_public/` holds the published TechSpot articles a signed-in student can read. It is kept out of this public repository and lives only in the team's private copy. They are only ingested and served when `ACCOUNT_DOMAIN=wit.edu` is set; every chat and guide then requires a verified @wit.edu account.
+   - Rebuild from a fresh export with `.venv/bin/python scripts/techspot_import.py <export.json> fixtures/techspot_public/<version>.json`. The export's folder must hold the downloaded attachments (`files/`, `named/`); step screenshots are re-encoded into `fixtures/techspot_public/images/`.
+   - Each numbered procedure becomes a walkthrough: one step per reply, with its screenshots, then "Are you connected now?". Stuck or still broken leads to a ticket draft listing the article and the steps tried.
+   - Load into the hosted database from your machine (it embeds about 930 sections and stores the screenshots, which is too slow on the free API):
+
+     ```sh
+     ACCOUNT_DOMAIN=wit.edu CORPUS_VERSION=techspot-public-2026-10-27-r3 DATABASE_URL='…' PYTHONPATH=apps/api .venv/bin/python -m app.ingest
+     ```
+   - Then set `CORPUS_VERSION`, `APPROVED_EXTERNAL_CORPUS_VERSION` and `ACCOUNT_DOMAIN` on Render (render.yaml does this).
+
 Free-tier notes:
 
 - **Render cold starts:** the free API sleeps after about 15 minutes idle and takes up to a minute to wake. The web app shows a "waking up" screen meanwhile. Before demos, open the site a few minutes early, or point a free uptime monitor at `/api/live`.

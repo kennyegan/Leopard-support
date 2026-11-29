@@ -1,13 +1,18 @@
 export type Runtime = {
  provider: string; external_ai_enabled: boolean; ai_requests_remaining?: number | null; app_mode?: string;
  support_contact?: string; qualification_only?: boolean; status?: string; sections?: number;
- synthetic?: boolean; agent_mode?: 'guided' | 'grounded';
+ synthetic?: boolean; agent_mode?: 'guided' | 'grounded'; account_domain?: string;
 };
 export type Source = {id: string; section_id?: string; title: string; href: string; corpus_version: string; score: number; is_synthetic?: boolean};
 export type Ticket = {id: string; draft: string; edited: boolean};
 export type Reply = {
  id: string; snapshot_id: string; action: 'ANSWER' | 'ASK' | 'HANDOFF'; text: string;
  steps: string[]; sources: Source[]; options: string[]; provider: string; ticket?: Ticket;
+ // Screenshot ids for each step, and the number of the first step shown.
+ step_images?: string[][]; step_start?: number; corpus_version?: string; rule?: string;
+ upcoming_images?: string[]; image_sizes?: Record<string, number[]>;
+ // The part of the article these lines come from, when it isn't a numbered procedure.
+ heading?: string;
  user_message: Message;
  response_kind?: string; request_type?: string;
  progress?: {current: number; total: number; kind: string; prompt: string} | null;
@@ -49,6 +54,15 @@ function describe(status: number) {
 }
 
 export async function api<T>(path: string, init?: RequestInit & {timeout?: number}): Promise<T> {
+ return (await request(path, init)).json();
+}
+
+// For images and other files behind sign-in, which an <img src> can't send a token for.
+export async function apiBlob(path: string, init?: RequestInit & {timeout?: number}): Promise<Blob> {
+ return (await request(path, init)).blob();
+}
+
+async function request(path: string, init?: RequestInit & {timeout?: number}): Promise<Response> {
  const {timeout = 20000, ...rest} = init ?? {};
  let response: Response;
  try {
@@ -68,7 +82,7 @@ export async function api<T>(path: string, init?: RequestInit & {timeout?: numbe
   throw new ApiError(describe(0), 0);
  }
  if (!response.ok) throw new ApiError(describe(response.status), response.status);
- return response.json();
+ return response;
 }
 
 // Health answers 503 with a full body while the service is degraded; callers still want that body.
@@ -78,7 +92,18 @@ export async function readHealth(signal?: AbortSignal): Promise<Runtime> {
  return response.json();
 }
 
+// TechSpot walkthroughs go one step at a time, with their own "Done" and "Is it working now?" replies.
+export function isWalkthrough(r: Reply) {
+ return !!r.progress && r.sources[0]?.is_synthetic === false;
+}
+
+// The conversation has reached an end: fixed, or handed to a person.
+export function hasEnded(r: Reply) {
+ return r.rule === 'resolved' || (r.action === 'HANDOFF' && r.response_kind !== 'service_error');
+}
+
 export function canReportFix(r: Reply) {
+ if (isWalkthrough(r)) return false;
  return r.response_kind !== 'check' && (!r.progress || r.progress.current === r.progress.total);
 }
 
@@ -89,6 +114,8 @@ export function outcomeLabel(r: Reply) {
  if (r.response_kind === 'explanation') return r.grounding?.length ? 'From the documentation' : 'Let’s clarify';
  if (r.action === 'ASK') return 'A quick question';
  if (r.action === 'HANDOFF') return 'Support draft prepared';
+ if (isWalkthrough(r) && r.progress) return r.progress.total > 1 ? `Step ${r.progress.current} of ${r.progress.total}` : 'One step';
+ if (r.sources[0]?.is_synthetic === false) return 'From TechSpot';
  return r.request_type === 'install' ? 'Download and setup' : 'Guide-backed steps';
 }
 

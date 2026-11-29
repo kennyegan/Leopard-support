@@ -69,6 +69,11 @@ def current_account(request: Request):
     if not settings().firebase_project_id or len(token) > 4096:
         raise HTTPException(401, "Accounts are not available on this server.")
     claims = verify(token)
+    domain = settings().account_domain.lower()
+    if domain:
+        email = str(claims.get("email", "")).lower()
+        if claims.get("email_verified") is not True or not email.endswith("@" + domain):
+            raise HTTPException(403, f"Sign in with your @{domain} account to use Leopard Support.")
     with connection() as conn:
         row = conn.execute(
             """INSERT INTO accounts(id,issuer,subject) VALUES(%s,%s,%s)

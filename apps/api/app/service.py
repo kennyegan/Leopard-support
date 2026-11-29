@@ -20,10 +20,11 @@ from .llm import (
 from .models import Decision, Interpretation, State, Guide
 from .policy import compatible, decide, discriminators
 from .privacy import redact, redact_values
-from .retrieval import corpus_version, retrieve, load_guide, load_active
+from .retrieval import corpus_version, retrieve, load_guide, load_active, load_procedure, load_section
 from .dialogue import QUESTIONS, wording as conversation_wording
 from .skills import troubleshooting_skill
-from .workflow import advance, clear_workflow, contextual_reply, relevant_to_task
+from . import kb_images
+from .workflow import advance, clear_workflow, contextual_reply, quick_reply, relevant_to_task
 from .knowledge import ACCESS_SQL, access_params, audiences_for
 from .evidence import admit_facts, verify_memory
 from .grounding import reading_material, validate_answer
@@ -219,7 +220,9 @@ def merge(state, extracted, text):
     return state
 
 
-def ticket_text(state):
+def ticket_text(state, titles=None):
+    if titles is not None:
+        return article_ticket(state, titles)
     details = "\n".join(f"{key}: {value}" for key, value in state.details.model_dump().items() if value)
     label = "Support ticket draft" if settings().app_mode == "pilot" else "DEMO ticket draft"
     return redact(f"""{label} — not submitted
@@ -235,12 +238,57 @@ Unsuccessful solutions: {state.failures}
 Please review and remove personal information before sharing.""")
 
 
+def short(step):
+    first = step.split("\n")[0]
+    return first if len(first) <= 110 else first[:107].rstrip() + "…"
+
+
+def article_ticket(state, titles):
+    """A ticket a TechSpot technician can act on without re-asking the basics."""
+    d = state.details
+    guides = list(dict.fromkeys(state.attempted_guides + ([state.last_guide] if state.last_guide else [])))
+    lines = [
+        "TechSpot ticket draft (not submitted)",
+        f"Summary: {state.problem_text}",
+        f"Device: {' '.join(x for x in [d.os, d.device] if x)}" if d.os or d.device else None,
+        f"What happens: {d.symptom}" if d.symptom else None,
+        f"Error message: {d.error_text}" if d.error_text else None,
+        f"Network: {d.network}" if d.network else None,
+        f"App or service: {d.system_or_app}" if d.system_or_app else None,
+        f"Printer: {d.printer}" if d.printer else None,
+        "Articles followed: " + "; ".join(f"{titles.get(g, g)} ({g.split('-')[0].upper()})" for g in guides) if guides else None,
+        f"Where it stopped: {'; '.join(state.observations)}" if state.observations else None,
+        f"Unsuccessful solutions: {state.failures}" if state.failures else None,
+        "Steps already tried:" if state.steps_tried else None,
+        *[f"  {i}. {short(x)}" for i, x in enumerate(state.steps_tried, 1)],
+        "Walkthrough steps completed:" if state.confirmed_steps else None,
+        *[f"  {i}. {short(x)}" for i, x in enumerate(state.confirmed_steps, 1)],
+        "",
+        "Please review and remove personal information before sharing.",
+    ]
+    return redact("\n".join(x for x in lines if x is not None))
+
+
+def article_titles(conn, state):
+    # Only the signed-in TechSpot corpus uses this ticket layout; other corpora keep theirs.
+    if not conn.execute(
+        "SELECT 1 FROM articles WHERE corpus_version=%s AND allowed_visibility=%s LIMIT 1",
+        (corpus_version(), "wentworth signed-in"),
+    ).fetchone():
+        return None
+    ids = list(dict.fromkeys(state.attempted_guides + ([state.last_guide] if state.last_guide else [])))
+    rows = conn.execute(
+        "SELECT id,title FROM articles WHERE corpus_version=%s AND id = ANY(%s)", (corpus_version(), ids)
+    ).fetchall()
+    return {r["id"]: r["title"] for r in rows}
+
+
 def ensure_ticket(conn, session_id, state):
     row = conn.execute(
         """INSERT INTO tickets(id,session_id,draft_redacted,problem_id) VALUES(%s,%s,%s,%s)
       ON CONFLICT(session_id,problem_id) DO UPDATE SET draft_redacted=CASE WHEN tickets.edited AND tickets.problem_id IS NOT DISTINCT FROM EXCLUDED.problem_id THEN tickets.draft_redacted
       ELSE EXCLUDED.draft_redacted END, edited=tickets.edited AND tickets.problem_id IS NOT DISTINCT FROM EXCLUDED.problem_id, problem_id=EXCLUDED.problem_id, updated_at=now() RETURNING *""",
-        (uuid4(), session_id, ticket_text(state), state.problem_id),
+        (uuid4(), session_id, ticket_text(state, article_titles(conn, state)), state.problem_id),
     ).fetchone()
     return {"id": str(row["id"]), "draft": row["draft_redacted"], "edited": row["edited"]}
 
@@ -369,10 +417,23 @@ def plan_turn(
         extracted = interpretation
         if extracted is None and conversational:
             extracted = local_interpretation(text, state)
+        if extracted is None and conversational and quick_reply(state, text):
+            # A tapped button means exactly what it says; answering it needs no model call.
+            extracted = Interpretation()
         if extracted is None:
             extracted = Interpretation.model_validate(interpret())
         # Revalidate and redact provider-returned strings before any storage.
         extracted = Interpretation.model_validate(redact_values(extracted.model_dump()))
+        told = extracted.details.os
+        if conversational and active and not active.is_synthetic and told and active.applicability.get("os", told) != told:
+            # "I'm on a Mac" during a Windows walkthrough is a correction, not a finished step.
+            clear_workflow(state)
+            state.completed_guides = list(dict.fromkeys(state.completed_guides + [active.source_id]))
+            state.last_guide = None
+            state.last_answer_id = None
+            extracted.step_result = "unknown"
+            extracted.outcome = "unknown"
+            active = None
         uncertain = {}
         if settings().agent_mode == "grounded":
             labels = state.resume_options()
@@ -485,10 +546,40 @@ def plan_turn(
             active=active if state.active_guide else None,
         )
         guide = next((g for g in guides if g.id == decision.guide_id), None)
+        if guide and not guide.is_synthetic and (guide.heading.endswith("(continued)") or not guide.workflow):
+            # Start at the article's step-by-step procedure, from step 1, rather than at
+            # its introduction or the middle of a long procedure.
+            guide = (
+                load_procedure(conn, guide.source_id, version=guide.corpus_version)
+                or (load_guide(conn, guide.source_id, version=guide.corpus_version) if guide.heading.endswith("(continued)") else None)
+                or guide
+            )
+            decision.guide_id = guide.id
         if active and active.id == decision.guide_id and state.active_guide:
             guide = active
         if guide and guide not in guides:
             guides.append(guide)
+        if conversational and decision.action != "HANDOFF":
+            picked = None
+            if state.chosen_guide:
+                # The student picked an article: start at its procedure, or at its beginning.
+                picked = load_procedure(conn, state.chosen_guide) or load_guide(conn, state.chosen_guide)
+                rule = "chosen_article"
+            elif state.read_request and state.reading:
+                picked = load_section(conn, state.reading, state.read_request)
+                rule = "read_section"
+                if not picked:
+                    guide = None
+                    decision = Decision(
+                        action="ANSWER", rule="article_end", response_kind="status",
+                        options=["That answers it", "Start from the beginning", "I want a person"],
+                    )
+            if picked:
+                guide = picked
+                guides.append(picked)
+                decision = Decision(action="ANSWER", rule=rule, guide_id=picked.id)
+        state.chosen_guide = None
+        state.read_request = None
         if conversational and decision.rule == "explain_previous":
             prior = conn.execute(
                 "SELECT retrieval FROM state_snapshots WHERE message_id=%s", (state.last_answer_id,)
@@ -505,6 +596,9 @@ def plan_turn(
                 if prior
                 else None
             )
+            if state.reading and state.reading.rpartition(":")[0] == state.last_guide:
+                # Explain the part the student is actually looking at.
+                guide = load_guide(conn, state.last_guide, section_id=state.reading) or guide
             if settings().app_mode != "pilot":
                 guide = guide or load_guide(conn, state.last_guide)
             if guide and settings().app_mode == "pilot":
@@ -524,7 +618,7 @@ def plan_turn(
             # the pinned version unambiguous in both model evidence and citations.
             guides = [g for g in guides if g.id != guide.id] + [guide]
         wording = (
-            conversation_wording(decision, extracted, state)
+            conversation_wording(decision, extracted, state, guide)
             if conversational
             else (client.word(decision, guide) if decision.action in ("ASK", "ANSWER") else "")
         )
@@ -689,6 +783,8 @@ def turn(conn, session, text, *, prepared=None, interpretation=None, interpretat
                 )
     message_id, snapshot_id = str(uuid4()), str(uuid4())
     selected_steps = guide.steps if guide else []
+    selected_images = guide.step_images if guide else []
+    step_start = 1
     progress = None
     if conversational and guide and guide.workflow and decision.rule != "explain_previous":
         if (state.active_guide, state.active_corpus, state.active_section) != (
@@ -706,6 +802,8 @@ def turn(conn, session, text, *, prepared=None, interpretation=None, interpretat
         state.active_kind = node.kind
         state.active_prompt = node.prompt
         selected_steps = [guide.steps[i] for i in node.indexes]
+        selected_images = [guide.step_images[i] for i in node.indexes] if guide.step_images else []
+        step_start = node.indexes[0] + 1
         decision.response_kind = "check" if node.kind == "observation" else "guide"
         decision.options = node.choices
         progress = dict(
@@ -719,6 +817,20 @@ def turn(conn, session, text, *, prepared=None, interpretation=None, interpretat
             prompt=state.active_prompt,
         )
 
+    if conversational and guide and not guide.is_synthetic and decision.action == "ANSWER":
+        if guide.workflow:
+            state.reading = None
+        else:
+            # An article without a numbered procedure is read a part at a time.
+            state.reading = guide.id
+            first = guide.id.endswith(":0")
+            decision.options = (
+                ["Start from the beginning", "Next part", "I want a person"]
+                if decision.rule == "explain_previous"
+                else ["Next part"] + ([] if first else ["Start from the beginning"]) + ["That answers it", "I want a person"]
+            )
+    state.offered_guides = decision.offered if decision.rule == "choose_article" else {}
+    state.last_options = decision.options if decision.action == "ASK" else []
     if decision.action == "ASK":
         if decision.rule not in ("clarify_question", "choose_issue"):
             state.questions.append(decision.field or "category")
@@ -732,7 +844,7 @@ def turn(conn, session, text, *, prepared=None, interpretation=None, interpretat
             (
                 "This is a provisional match. Check the source applies to your setup."
                 if decision.warning
-                else "Here are the steps from the synthetic guide."
+                else ("Here are the steps from the synthetic guide." if guide.is_synthetic else "Here are the steps from the TechSpot article.")
             )
             if guide
             else "No guide material is available to answer this."
@@ -782,6 +894,19 @@ def turn(conn, session, text, *, prepared=None, interpretation=None, interpretat
             if indexes and all(0 <= i < len(allowed) for i in indexes)
             else allowed
         )
+        if not guide.is_synthetic and not guide.workflow:
+            steps = []  # repeating the same lines explains nothing; offer the article from its start instead
+        if guide.step_images:
+            selected_images = [guide.step_images[guide.steps.index(x)] if x in guide.steps else [] for x in steps]
+            step_start = guide.steps.index(steps[0]) + 1 if steps and steps[0] in guide.steps else 1
+        node = (
+            state.active_workflow[state.active_step]
+            if state.active_guide and state.active_step < len(state.active_workflow)
+            else None
+        )
+        if node and node.get("replies"):
+            # Keep the walkthrough going after an explanation.
+            decision.options = [o for o in node["choices"] if o != "Explain this step"]
         if settings().app_mode == "pilot" and not plan.grounding:
             node = next((n for n in guide.workflow if n.node_id == state.active_node), None)
             if node:
@@ -798,6 +923,13 @@ def turn(conn, session, text, *, prepared=None, interpretation=None, interpretat
             answer += " Reported attempts: " + ("; ".join(state.steps_tried) or "None reported") + "."
         if saved_ticket and decision.rule != "draft_status":
             answer += "\n\nSaved draft:\n" + saved_ticket["draft"]
+    step_images = selected_images if steps and len(selected_images) == len(steps) else []
+    # The next step's screenshots, so the browser can fetch them while the student works.
+    upcoming = []
+    if guide and guide.step_images and decision.action == "ANSWER" and state.active_guide == guide.source_id:
+        following = state.active_step + 1
+        if following < len(guide.workflow):
+            upcoming = [i for n in guide.workflow[following].indexes for i in guide.step_images[n]]
     response = dict(
         id=message_id,
         snapshot_id=snapshot_id,
@@ -805,6 +937,17 @@ def turn(conn, session, text, *, prepared=None, interpretation=None, interpretat
         rule=decision.rule,
         text=answer,
         steps=steps,
+        step_images=step_images,
+        heading=guide.heading
+        if guide and steps and not guide.is_synthetic and not guide.workflow and guide.heading != guide.title
+        else "",
+        upcoming_images=upcoming,
+        image_sizes=kb_images.sizes(
+            conn, guide.corpus_version if guide else "", [i for row in step_images for i in row] + upcoming
+        )
+        if guide and not guide.is_synthetic
+        else {},
+        step_start=step_start,
         response_kind=decision.response_kind
         or (
             "guide" if decision.action == "ANSWER" else "question" if decision.action == "ASK" else "handoff"

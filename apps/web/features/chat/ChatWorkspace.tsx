@@ -3,11 +3,13 @@ import {useEffect, useRef, useState} from 'react';
 import {api, ApiError, readHealth, session as auth, type History, type Message, type Reply, type Runtime, type Ticket} from '@/lib/api';
 import {LeopardMark} from '@/components/LeopardMark';
 import {MessageCard} from './MessageCard';
+import {prefetchImages} from '@/components/KbImage';
 import {TicketDraft} from './TicketDraft';
 import {Composer} from './Composer';
 import type {FeedbackKind} from './FeedbackRow';
 
-const starters = ["Wi-Fi isn't working.", 'My Demo-Lab printer queue on Windows is stuck.', 'I want to talk to TechSpot staff.'];
+const sampleStarters = ["Wi-Fi isn't working.", 'My Demo-Lab printer queue on Windows is stuck.', 'I want to talk to TechSpot staff.'];
+const techspotStarters = ["Wi-Fi isn't working.", 'I forgot my password.', 'How do I print on campus?', 'I want to talk to TechSpot staff.'];
 const turnTimeout = 60000;
 
 type Props = {
@@ -97,6 +99,7 @@ export function ChatWorkspace({runtime, mode, onRuntime, onModeRestored, onSessi
     const rest = previous.filter(m => m.id !== placeholder);
     return rest.some(m => m.id === r.id) ? rest : [...rest, r.user_message, {id: r.id, role: 'assistant', text: r.text, response: r}];
    });
+   prefetchImages(r.upcoming_images, r.corpus_version);
    if (r.ticket) {
     const editingSameDraft = ticket?.id === r.ticket.id && draft !== ticket.draft;
     setTicket(r.ticket);
@@ -148,7 +151,7 @@ export function ChatWorkspace({runtime, mode, onRuntime, onModeRestored, onSessi
     method: 'POST', body: JSON.stringify({session_id: session, message_id: r.id, snapshot_id: r.snapshot_id, kind, value, reason: reason.slice(0, 100), comment}),
    });
    setRatings(prev => ({...prev, [`${r.id}-${kind}`]: saved.value}));
-   setNotice(saved.duplicate ? `Feedback already recorded: ${saved.value}.` : kind === 'fix' && saved.value === 'yes' ? 'Glad that worked. This issue is marked resolved.' : 'Feedback saved. Thank you.');
+   if (kind !== 'experience') setNotice(saved.duplicate ? `Feedback already recorded: ${saved.value}.` : kind === 'fix' && saved.value === 'yes' ? 'Glad that worked. This issue is marked resolved.' : 'Feedback saved. Thank you.');
    if (kind === 'fix' && saved.value === 'no') {
     setPendingFix(r.id);
     await submitTurn(session, 'No, that did not fix it.', r.id);
@@ -185,13 +188,13 @@ export function ChatWorkspace({runtime, mode, onRuntime, onModeRestored, onSessi
     {empty && <section className="welcome" aria-labelledby="welcome-title">
      <LeopardMark size={56} tile/>
      <h1 id="welcome-title">What’s getting in your way?</h1>
-     <p>Describe the problem in your own words: what you see and on which device. I’ll find the right TechSpot guide, ask one quick question if something’s missing, or draft a ticket when you need a person.</p>
+     <p>Describe the problem in your own words. I’ll ask a couple of quick questions, then walk you through the TechSpot fix one step at a time, with screenshots. If that doesn’t work, I’ll draft a ticket so you don’t have to explain it twice.</p>
      <div className="starters" role="group" aria-label="Try one of these">
-      {(runtime?.synthetic === false ? ["Wi-Fi isn't working.", 'How do I connect my device?', 'I want to talk to TechSpot staff.'] : starters).map(s => <button type="button" key={s} onClick={() => send(s)} disabled={busy}>{s}</button>)}
+      {(runtime?.synthetic === false ? techspotStarters : sampleStarters).map(s => <button type="button" key={s} onClick={() => send(s)} disabled={busy}>{s}</button>)}
      </div>
     </section>}
     <div className="messages" aria-live="polite" aria-relevant="additions">
-     {messages.map(m => <MessageCard key={m.id} message={m} latest={m.id === latestAssistant} busy={busy} ratings={ratings} showProvider={!pilot && mode === 'baseline'}
+     {messages.map(m => <MessageCard key={m.id} message={m} latest={m.id === latestAssistant} busy={busy} ratings={ratings} showProvider={!pilot && mode === 'baseline'} realGuides={runtime?.synthetic === false}
       onReply={send} onRetry={() => send(m.text)} onFeedback={(kind, value, reason, comment) => feedback(m.response!, kind, value, reason, comment)}/>)}
      {(restoring || thinking) && <div className="typing" role="status">
       <span className="dots" aria-hidden="true"><i/><i/><i/></span>
@@ -217,7 +220,9 @@ export function ChatWorkspace({runtime, mode, onRuntime, onModeRestored, onSessi
      {notice && <p role="status" className="notice">{notice}</p>}
     </div>
     <Composer text={text} busy={busy} onChange={setText} onSend={send}/>
-    <p className="disclaimer">{runtime?.synthetic === false ? 'Answers use reviewed campus documentation. Check the cited sources.' : 'Uses sample troubleshooting guides — not official TechSpot advice.'} Never share passwords or personal details.</p>
+    <p className="disclaimer">{runtime?.synthetic === false
+     ? 'Answers come from TechSpot articles. Check the linked article before changing settings, and never share passwords.'
+     : 'Uses sample troubleshooting guides — not official TechSpot advice. Never share passwords or personal details.'}</p>
    </div>
   </div>
  </main>;

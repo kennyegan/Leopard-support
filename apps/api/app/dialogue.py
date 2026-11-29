@@ -41,6 +41,17 @@ HANDOFF = {
 }
 
 
+REAL_HANDOFF = {
+    "step_blocked": "That’s a good point to bring in TechSpot. I’ve written up where you got stuck and what you’ve already done, so they can pick up from there.",
+    "no_untried_guide": "That was everything TechSpot documents for this, so the next step is a person. I’ve drafted a ticket with what you tried so you won’t have to repeat yourself.",
+    "repeated_failure": "Two different approaches haven’t fixed it, so a TechSpot technician should take a look. The draft lists everything you’ve tried.",
+}
+
+
+def guide_name():
+    return "a synthetic guide" if settings().corpus_version.startswith("synthetic") else "a TechSpot article"
+
+
 def safe_prose(text):
     """Allow conversational wording, excluding links, commands and secret requests.
 
@@ -69,7 +80,8 @@ def safe_prose(text):
     return text
 
 
-def wording(decision, extracted, state):
+def wording(decision, extracted, state, guide=None):
+    real = guide is not None and not guide.is_synthetic
     if decision.rule == "untried_suggestion":
         return "Take your time. When you have checked, tell me what you find."
     if decision.rule == "graph_intake":
@@ -89,6 +101,10 @@ def wording(decision, extracted, state):
         )
     if decision.rule == "verify_outcome":
         return "The documented steps are complete. Does the task now work as expected, or is something still blocking you?"
+    if decision.rule == "next_check" and real:
+        total = len(guide.workflow)
+        step = min(state.active_step + 1, total)
+        return "Nice. One more, and this is the last step." if step == total else "Nice. On to the next one."
     if decision.rule == "next_check":
         return "That result helps narrow down the next step. Continue with this part of the same guide."
 
@@ -98,11 +114,30 @@ def wording(decision, extracted, state):
         return "You're welcome. Let me know what happens when you try the steps, or describe what you need help understanding."
     if decision.rule == "clarify_question":
         return safe_prose(extracted.explanation) or HELP.get(decision.field, HELP["category"])
+    if decision.rule == "explain_previous" and real and guide.workflow:
+        # Fixed wording: an explanation written by the model could describe screens TechSpot never documented.
+        return (
+            "Here’s that step again with TechSpot’s screenshot. Match what you see to the picture; tap it to enlarge. "
+            "If your screen looks different, tap “I’m stuck” and I’ll write it up for TechSpot."
+        )
+    if decision.rule == "explain_previous" and real:
+        part = f"the “{guide.heading}” part of " if guide.heading != guide.title else ""
+        return (
+            f"Sorry, that wasn’t clear. Those lines came from {part}TechSpot’s “{guide.title}” article, "
+            "so they skipped the lead-up. I can take you through that article from the start, "
+            "or you can tell me more about what you’re trying to do, such as which computer you’re using."
+        )
+    if decision.rule == "choose_article":
+        return "TechSpot has a few articles that could fit. Which one is closest to what you need?"
+    if decision.rule == "article_end":
+        return "That was the last part of the article. Did it answer your question?"
     if decision.rule == "explain_previous":
         return (
             safe_prose(extracted.explanation)
             or "These are the relevant steps from the guide we were using. This explanation doesn't count as another attempted fix."
         )
+    if decision.action == "HANDOFF" and not settings().corpus_version.startswith("synthetic") and decision.rule in REAL_HANDOFF:
+        return REAL_HANDOFF[decision.rule] + " Review or edit the draft below; nothing has been submitted."
     if decision.action == "HANDOFF":
         return (
             HANDOFF.get(decision.rule, HANDOFF["no_compatible_guide"])
@@ -125,13 +160,26 @@ def wording(decision, extracted, state):
         proposed = next((q.text for q in extracted.question_drafts if q.field == decision.field), "")
         question = safe_prose(proposed) if proposed.count("?") <= 1 else ""
         question = question or QUESTIONS.get(decision.field, QUESTIONS["category"])
+        if decision.field == "symptom" and decision.options and state.category == "wifi_network":
+            question = "What happens when you try to get online? Pick the closest one, or describe it in your own words."
         if not proposed and decision.field == "symptom" and state.category != "wifi_network":
             question = "What happens when you try, and what did you expect to happen?"
         return " ".join(x for x in [acknowledgement, question] if x)
+    if real and not guide.workflow and decision.action == "ANSWER":
+        if guide.id.endswith(":0"):
+            return f"Here’s how TechSpot’s “{guide.title}” starts. Tap Next part to keep going, or tell me if this isn’t what you meant."
+        if decision.rule == "read_section":
+            return f"Here’s the next part of TechSpot’s “{guide.title}”."
+        return " ".join(x for x in [acknowledgement, f"This part of TechSpot’s “{guide.title}” looks closest. Tap Next part to keep going, or tell me if this isn’t what you meant."] if x)
+    if real and guide.workflow and decision.action == "ANSWER":
+        intro = f"Let’s go through TechSpot’s “{guide.title}” one step at a time. Tell me when each step is done and I’ll give you the next one."
+        return " ".join(x for x in [acknowledgement, intro] if x)
     if state.request_type == "install":
+        if not settings().corpus_version.startswith("synthetic"):
+            return "Let’s work through the download and installation steps from TechSpot. I can’t check your account access, so tell me if a step is blocked."
         return "Let’s work through the download and installation route. These are demonstration instructions with official vendor links; I have not verified your account access."
     prefix = (
-        "Here are initial checks from a synthetic guide. Try them when it is safe, then tell me what happens."
+        f"Here are initial checks from {guide_name()}. Try them when it is safe, then tell me what happens."
     )
     if decision.warning:
         prefix = "This guide may help narrow it down. Check that the steps fit your situation, then tell me what happens."

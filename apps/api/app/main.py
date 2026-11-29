@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Header, Request, Depends
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout, TooManyRequests
 from psycopg.types.json import Jsonb
@@ -17,6 +17,7 @@ from .config import settings, build_revision
 from .db import connection, close_pools, migrate
 from .llm import ProviderError, provider_configured
 from .models import FeedbackIn, MessageIn, SessionIn, State, TicketIn
+from . import kb_images
 from .privacy import redact
 from .retrieval import MODEL, corpus_version, embedder
 from .service import ensure_ticket, saved_draft, turn, verified_session_state
@@ -33,6 +34,8 @@ async def lifespan(app):
         migrate()
     # Fail visibly if real embedding weights are missing; never silently substitute fake retrieval.
     embedder()
+    if settings().app_mode == "demo" and not corpus_version().startswith("synthetic"):
+        kb_images.warm(connection, corpus_version())
     if settings().app_mode == "pilot":
         with connection() as conn:
             if corpus_sections(conn) == 0:
@@ -127,10 +130,7 @@ def get_session(conn, id, lock=False, user=None):
 def health():
     with connection() as conn:
         count = corpus_sections(conn)
-        synthetic = not conn.execute(
-            "SELECT 1 FROM articles WHERE corpus_version=%s AND NOT is_synthetic LIMIT 1",
-            (corpus_version(),),
-        ).fetchone()
+        synthetic = corpus_is_synthetic(conn)
         remaining = None
         if settings().provider != "scripted":
             usage = conn.execute(
@@ -161,6 +161,7 @@ def health():
             external_ai_enabled=settings().allow_external_ai,
             synthetic=synthetic,
             agent_mode=settings().agent_mode,
+            account_domain=settings().account_domain,
             corpus_version=corpus_version(),
             dialogue_mode=settings().dialogue_mode,
         ),
@@ -342,7 +343,12 @@ def feedback(body: FeedbackIn, user=Depends(principal)):
             raise HTTPException(422, "An intermediate step is not task completion")
         if body.kind == "fix" and record["decision"].get("response_kind") == "check":
             raise HTTPException(422, "An observation is not a proposed fix")
-        if record["decision"].get("response_kind") in ("explanation", "status", "service_error"):
+        decision = record["decision"]
+        if body.kind == "experience":
+            # How the whole conversation went, asked once it has ended (fixed or handed to a person).
+            if not (decision.get("rule") == "resolved" or (action == "HANDOFF" and decision.get("response_kind") != "service_error")):
+                raise HTTPException(422, "Ask about the experience only when the conversation has ended")
+        elif record["decision"].get("response_kind") in ("explanation", "status", "service_error"):
             raise HTTPException(422, "This message is not a troubleshooting attempt or diagnostic question")
         if (body.kind == "question" and action != "ASK") or (
             body.kind in ("fix", "rating") and action != "ANSWER"
@@ -403,6 +409,8 @@ def guide(id: str, version: str | None = None, section: str | None = None, user=
             "heading",
             "section_text",
             "steps",
+            "step_images",
+            "images",
             "applicability",
             "reference_links",
             "request_types",
@@ -411,7 +419,29 @@ def guide(id: str, version: str | None = None, section: str | None = None, user=
             "reviewed_at",
             "review_due",
         )
-        return [{"id": row["article_id"], **{key: row[key] for key in fields}} for row in rows]
+        out = []
+        for row in rows:
+            ids = [i for step in row["step_images"] for i in step] + row["images"]
+            out.append({
+                "id": row["article_id"],
+                "section_id": row["id"],
+                "procedure": row["workflow"] != [],
+                "image_sizes": kb_images.sizes(conn, row["corpus_version"], ids),
+                **{key: row[key] for key in fields},
+            })
+        return out
+
+
+@app.get("/api/kb-images/{id}")
+def kb_image(id: str, version: str | None = None, user=Depends(principal)):
+    # Screenshots come from TechSpot articles, so they sit behind the same sign-in as the articles.
+    version = version or corpus_version()
+    with connection() as conn:
+        data = kb_images.image(conn, version, id)
+    if data is None:
+        raise HTTPException(404, "Image not found")
+    # An id within a corpus version never changes, so the browser can keep it.
+    return Response(data, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @app.get("/api/admin/stats")
@@ -483,6 +513,13 @@ def operations(user=Depends(principal)):
                 retention_overdue=cleanup["overdue"],
             ),
         )
+
+
+def corpus_is_synthetic(conn):
+    row = conn.execute(
+        "SELECT bool_and(is_synthetic) AS synthetic FROM articles WHERE corpus_version=%s", (corpus_version(),)
+    ).fetchone()
+    return row["synthetic"] is not False
 
 
 def corpus_sections(conn):

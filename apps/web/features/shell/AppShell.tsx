@@ -6,6 +6,8 @@ import {ChatWorkspace} from '@/features/chat/ChatWorkspace';
 import {HistoryRail} from './HistoryRail';
 import {SignInDialog} from './SignInDialog';
 import {TopBar} from './TopBar';
+import {AccountRequired} from './AccountRequired';
+import {useFreshBuild} from '@/lib/useFreshBuild';
 
 const wide = '(min-width: 1100px)';
 
@@ -24,6 +26,7 @@ export function AppShell({initialRuntime}: {initialRuntime: Runtime | null}) {
  const [mode, setMode] = useState('policy');
  const [busy, setBusy] = useState(false);
  const previousAccount = useRef<string | null>(null);
+ useFreshBuild(busy);
 
  const refresh = useCallback(async () => {
   try { setSessions(await accountApi.sessions()); setHistoryError(''); }
@@ -81,6 +84,9 @@ export function AppShell({initialRuntime}: {initialRuntime: Runtime | null}) {
   } catch { setHistoryError('Couldn’t delete that conversation. Try again.'); }
  }
 
+ // When the server serves real TechSpot articles, only verified accounts in its domain may chat.
+ const domain = runtime?.account_domain || '';
+ const gate = !pilot && !!domain && (!ready || !account || !account.detail.toLowerCase().endsWith('@' + domain));
  return <div className={`shell${historyOpen ? ' history-open' : ''}`}>
   {historyEnabled && <HistoryRail open={historyOpen} signedIn={signedIn} sessions={sessions} current={current} error={historyError}
    onClose={() => setHistoryOpen(false)} onSelect={openChat} onDelete={remove} onSignIn={() => setSignInOpen(true)}/>}
@@ -89,9 +95,11 @@ export function AppShell({initialRuntime}: {initialRuntime: Runtime | null}) {
     mode={mode} modeLocked={!!current} busy={busy}
     onToggleHistory={() => setHistoryOpen(o => !o)} onNew={() => openChat('')} onSignIn={() => setSignInOpen(true)}
     onSignOut={() => void signOut()} onMode={setMode}/>
-   <ChatWorkspace key={chatKey} runtime={runtime} onRuntime={setRuntime} mode={mode} onModeRestored={setMode}
-    onSession={setCurrent} onBusy={setBusy} onTurn={() => { if (signedIn) void refresh(); }}/>
+   {gate
+    ? <AccountRequired domain={domain} ready={ready} account={account} onSignIn={() => setSignInOpen(true)} onSignOut={() => void signOut()}/>
+    : <ChatWorkspace key={chatKey} runtime={runtime} onRuntime={setRuntime} mode={mode} onModeRestored={setMode}
+     onSession={setCurrent} onBusy={setBusy} onTurn={() => { if (signedIn) void refresh(); }}/>}
   </div>
-  {!pilot && accountsEnabled && <SignInDialog open={signInOpen} onClose={() => setSignInOpen(false)}/>}
+  {!pilot && accountsEnabled && <SignInDialog open={signInOpen} domain={domain} onClose={() => setSignInOpen(false)}/>}
  </div>;
 }

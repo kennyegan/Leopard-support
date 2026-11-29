@@ -1,6 +1,17 @@
+import re
 from .models import Decision, Guide, Interpretation, State
+from .config import settings
 from .workflow import install_question, pending_decision, relevant_to_task
 from .config import settings
+
+CLOSE = 0.04  # similarity gap within which two articles count as equally good matches
+
+WIFI_SYMPTOMS = [
+    "eduroam doesn't show up",
+    "It won't accept my password",
+    "It connects, but nothing loads",
+    "It keeps disconnecting",
+]
 
 ORDERS = {
     "wifi_network": ["os", "network"],
@@ -9,6 +20,15 @@ ORDERS = {
     "email": ["system_or_app", "os"],
     "software": ["system_or_app", "os"],
 }
+
+
+GENERIC = r"my|the|i|it|is|isn.?t|is not|not|does ?n.?t|won.?t|can.?t|cannot|working|work|works|down|broken|wi-?fi|wifi|internet|wireless|network|connection|connect|connecting|online|eduroam|on|campus|at|get|functioning|function|functional|problem|problems|issue|issues|trouble|having|have|with|a|an|any|anymore|properly|correctly|right|today|now|again|user|reports|reported|experiencing"
+
+
+def specific(symptom):
+    """'Wi-Fi isn't working' restates the problem; it doesn't say what the student sees."""
+    words = re.findall(r"[a-z'’-]+", (symptom or "").lower())
+    return any(not re.fullmatch(GENERIC, w) for w in words)
 
 
 def compatible(g: Guide, state: State) -> bool:
@@ -136,13 +156,13 @@ def conversational_decision(state, extracted, guides, *, high=0.75, low=0.55, ac
 
     blocked = set(state.questions) | set(state.unavailable_details)
 
-    def ask(field, rule):
+    def ask(field, rule, choices=()):
         if len(state.questions) >= 3 or field in blocked:
             return Decision(action="HANDOFF", rule="question_cap")
         options = {
             "os": ["Windows", "macOS", "Android", "iOS"],
             "device": ["Laptop", "Desktop", "Phone", "Tablet"],
-        }.get(field, [])
+        }.get(field, list(choices))
         return Decision(
             action="ASK",
             rule=rule,
@@ -184,8 +204,19 @@ def conversational_decision(state, extracted, guides, *, high=0.75, low=0.55, ac
             if field not in blocked and (field == "category" or not getattr(state.details, field)):
                 return ask(field, "understand_issue")
         return Decision(action="HANDOFF", rule="question_cap")
+    real = not settings().corpus_version.startswith("synthetic")
     if extracted.intent == "vague_issue" and not state.details.symptom and "symptom" not in blocked:
-        return ask("symptom", "understand_symptom")
+        return ask("symptom", "understand_symptom", WIFI_SYMPTOMS if real and state.category == "wifi_network" else ())
+    if (
+        state.category == "wifi_network"
+        and state.request_type == "troubleshoot"
+        and real
+        and not specific(state.details.symptom)
+        and "symptom" not in blocked
+        and not state.failures
+    ):
+        # What the student sees decides where they will get stuck; it also goes in the ticket.
+        return ask("symptom", "understand_symptom", WIFI_SYMPTOMS)
 
     candidates = [
         g
@@ -202,6 +233,21 @@ def conversational_decision(state, extracted, guides, *, high=0.75, low=0.55, ac
     eligible = [g for g in complete if g.score >= low]
     if eligible:
         best = max(eligible, key=lambda g: g.score)
+        # Several different TechSpot articles fit about equally well: let the student pick
+        # rather than guess, e.g. printing from a library computer or from their own laptop.
+        close = {}
+        for g in sorted(eligible, key=lambda g: -g.score):
+            if g.score >= best.score - CLOSE and g.title not in close and g.source_id not in close.values():
+                close[g.title] = g.source_id
+        if real and len(close) >= 2 and "article" not in blocked and not state.failures and not state.last_guide:
+            if len(state.questions) < 3:
+                return Decision(
+                    action="ASK",
+                    rule="choose_article",
+                    field="article",
+                    offered=dict(list(close.items())[:4]),
+                    options=list(close)[:4] + ["None of these"],
+                )
         if not best.workflow and best.source_id == state.last_guide:
             return Decision(
                 action="ANSWER",
@@ -231,7 +277,9 @@ def conversational_decision(state, extracted, guides, *, high=0.75, low=0.55, ac
             continue
         if missing:
             field = next((f for f in ORDERS.get(state.category, []) if f in missing), missing[0])
-            return ask(field, "missing_discriminator")
+            # Offer the values the candidate guides actually cover, e.g. eduroam or VPN.
+            choices = sorted({g.applicability[field] for g in candidates if g.applicability.get(field, "any") != "any"})
+            return ask(field, "missing_discriminator", choices[:5])
     if state.failures:
         return Decision(action="HANDOFF", rule="no_untried_guide")
     if state.request_type != "troubleshoot":

@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from fastembed import TextEmbedding
 from psycopg.types.json import Jsonb
@@ -30,6 +31,19 @@ def vector_literal(vector):
     return "[" + ",".join(str(float(x)) for x in vector) + "]"
 
 
+TITLE_OS = [(r"\bPCs?\b|\bwindows\b", "Windows"), (r"\bmac(s|os|book)?\b", "macOS")]
+
+
+def scope(row):
+    """A TechSpot title like "... on a PC" says which system the article is for, even if untagged."""
+    scope = dict(row["applicability"])
+    if not row["is_synthetic"] and "os" not in scope:
+        found = {name for pattern, name in TITLE_OS if re.search(pattern, row["title"], re.I)}
+        if len(found) == 1:
+            scope["os"] = found.pop()
+    return scope
+
+
 def row_guide(row):
     return Guide(
         content_kind=row.get("content_kind", "procedure"),
@@ -47,7 +61,9 @@ def row_guide(row):
         heading=row["heading"],
         section_text=row["section_text"],
         steps=row["steps"],
-        applicability=row["applicability"],
+        step_images=row.get("step_images") or [],
+        images=row.get("images") or [],
+        applicability=scope(row),
         request_types=row["request_types"],
         references=row["reference_links"],
         workflow=row["workflow"],
@@ -64,7 +80,10 @@ def retrieve(conn, text: str, state: State, *, ranking=None, query_override=None
     if settings().dialogue_mode == "conversational":
         query = f"{state.request_type} {query}"
     vector = vector_literal(next(embedder().query_embed(query)))
-    if settings().app_mode == "pilot":
+    pilot = settings().app_mode == "pilot"
+    # Real TechSpot articles are too many for an unfiltered top 5, so they use the same
+    # filtered ranking as the pilot, without the pilot's synthetic-only visibility rule.
+    if pilot or not corpus_version().startswith("synthetic"):
         # Exclude inaccessible or contradicted candidates BEFORE ranking/top-k.
         # Missing facts remain eligible for source-backed intake, never guessed.
         rows = conn.execute(
@@ -132,6 +151,10 @@ def retrieve(conn, text: str, state: State, *, ranking=None, query_override=None
                 v != "any" and getattr(state.details, k) is None for k, v in r["applicability"].items()
             )
         )
+        if not pilot:
+            # One section per article, so five candidates are five different TechSpot articles.
+            seen = set()
+            rows = [r for r in rows if not (r["article_id"] in seen or seen.add(r["article_id"]))]
         rows = rows[:5]
     else:
         rows = conn.execute(
@@ -193,3 +216,33 @@ def load_active(conn, state):
         workflow_version=state.active_workflow_version,
         audiences=state.knowledge_audiences,
     )
+
+
+def load_section(conn, section_id, move, *, version=None):
+    """The first section of an article, or the one after `section_id`; None past the end."""
+    article, _, index = section_id.rpartition(":")
+    row = conn.execute(
+        f"""
+      SELECT s.*,a.title,a.category,a.source_url,a.is_synthetic
+      FROM sections s JOIN articles a ON a.id=s.article_id AND a.corpus_version=s.corpus_version
+      JOIN corpora c ON c.version=s.corpus_version
+      WHERE s.article_id=%(article)s AND s.corpus_version=%(corpus)s AND s.chunk_index=%(index)s AND {ACCESS_SQL}
+    """,
+        dict(**access_params(), article=article, corpus=version or corpus_version(), index=0 if move == "first" else int(index) + 1),
+    ).fetchone()
+    return row_guide(row) if row else None
+
+
+def load_procedure(conn, source_id, *, version=None):
+    """The first step-by-step section of an article, if it has one."""
+    row = conn.execute(
+        f"""
+      SELECT s.*,a.title,a.category,a.source_url,a.is_synthetic
+      FROM sections s JOIN articles a ON a.id=s.article_id AND a.corpus_version=s.corpus_version
+      JOIN corpora c ON c.version=s.corpus_version
+      WHERE s.article_id=%(source)s AND s.corpus_version=%(corpus)s AND s.workflow <> '[]'::jsonb AND {ACCESS_SQL}
+      ORDER BY s.chunk_index LIMIT 1
+    """,
+        dict(**access_params(), source=source_id, corpus=version or corpus_version()),
+    ).fetchone()
+    return row_guide(row) if row else None

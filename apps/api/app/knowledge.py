@@ -13,6 +13,8 @@ def access_params(audiences=None):
     return dict(
         access_mode=settings().app_mode,
         grounded=settings().agent_mode == "grounded",
+        # Real TechSpot articles in the hosted demo, served only behind ACCOUNT_DOMAIN sign-in.
+        signed_in_kb=bool(settings().account_domain),
         audiences=audiences or ["campus"],
     )
 
@@ -23,6 +25,8 @@ ACCESS_SQL = """
     AND (a.review_due IS NULL OR a.review_due >= CURRENT_DATE)
     AND (
       (%(access_mode)s='demo' AND a.is_synthetic AND a.allowed_visibility='local demo')
+      OR
+      (%(access_mode)s='demo' AND %(signed_in_kb)s AND NOT a.is_synthetic AND a.allowed_visibility='wentworth signed-in')
       OR
       (%(access_mode)s='pilot' AND a.audiences ?| %(audiences)s::text[] AND (
         (a.is_synthetic AND a.allowed_visibility='private synthetic pilot'

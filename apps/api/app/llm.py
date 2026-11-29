@@ -188,7 +188,9 @@ class ScriptedProvider:
                     result.category = "other"
             if re.search(r"home|house", t):
                 result.details.network = "home"
-            if re.search(r"what (?:do you mean|is|does)|how (?:do i|can i)|explain|where (?:is|do i)", t):
+            if re.search(r"what (?:do you mean|is|does)|how (?:do i|can i)|explain|where (?:is|do i)|^huh\b|confus|don.t (?:understand|get it)|makes? no sense", t) and (
+                state.last_guide or state.last_question_field or not result.category
+            ):
                 result.intent = "explain"
                 result.category = state.category
                 result.details = type(result.details)()
@@ -518,7 +520,6 @@ class OpenRouterProvider(StructuredProvider):
                 },
                 {"role": "user", "content": redact(prompt)},
             ],
-            "temperature": 0,
             "max_tokens": 1600 if conversational else 768,
             "stream": False,
             "provider": {"require_parameters": True, "allow_fallbacks": False, "data_collection": "deny"},
@@ -531,11 +532,19 @@ class OpenRouterProvider(StructuredProvider):
                 },
             },
         }
+        if s.openrouter_send_temperature:
+            payload["temperature"] = 0
         if conversational:
             if s.app_mode == "pilot":
                 payload["provider"]["zdr"] = s.openrouter_zdr
-            payload["provider"]["max_price"] = {"prompt": 1, "completion": 5, "request": 0}
-            payload["reasoning"] = {"enabled": False}
+            payload["provider"]["max_price"] = {
+                "prompt": s.openrouter_max_prompt_price,
+                "completion": s.openrouter_max_completion_price,
+                "request": 0,
+            }
+            payload["reasoning"] = (
+                {"enabled": False} if s.openrouter_reasoning == "off" else {"effort": s.openrouter_reasoning}
+            )
             # Text-only body includes system prompt, dialogue and schema. The
             # conservative 0.033 USD reservation includes a 4K-token overhead
             # allowance at <=$1/M input + 1600 tokens at <=$5/M output. Never
@@ -549,7 +558,7 @@ class OpenRouterProvider(StructuredProvider):
             response = httpx.post(
                 "https://openrouter.ai/api/v1/chat/completions",
                 headers={"Authorization": f"Bearer {s.openrouter_api_key}"},
-                timeout=15 if conversational else 8,
+                timeout=s.openrouter_timeout if conversational else 8,
                 json=payload,
             )
             response.raise_for_status()
