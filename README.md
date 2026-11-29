@@ -77,6 +77,38 @@ authorize sending it to an AI provider: the exact `APPROVED_EXTERNAL_CORPUS_VERS
 provider configuration and existing database spend grant must separately permit that
 processing. The campus path does not change any external-call or spend allowance.
 
+### Local proof and semantic qualification
+
+`fixtures/synthetic_guides/campus_flow.json` provides a clearly fictional Wi-Fi topic:
+an informational article, a Windows diagnostic procedure and a staff-only article.
+Use `CORPUS_VERSION=synthetic-campus-flow-v1` with `AGENT_MODE=grounded` in a local
+qualified pilot to exercise it. No real campus policy is included.
+
+`scripts/pilot/campus_browser.mjs` checks actual local HTTPS OIDC login, citations,
+source permissions, history, progress, editable unsubmitted handoff, mobile layout,
+deletion and logout. It requires a running local qualification environment and
+accepts `CAMPUS_QUALIFICATION_URL` (default `https://localhost:3441`) and
+`PILOT_BROWSER_CHANNEL`. `CAMPUS_EVAL_CA_FILE` additionally runs the development
+evaluation with the browser's synthetic student identity. Results and screenshots
+are written under `docs/pilot/results/campus/`.
+
+`scripts/pilot/campus_eval.py` runs full authenticated conversations; it does not
+inject the correct category, device or request type into retrieval. It writes JSON
+trajectories, mechanical checks, retrieval coverage, a dataset hash and an unscored
+CSV for human review. Supply an existing invited-user cookie through the environment
+variable named by `--token-env` (default `PILOT_EVAL_SESSION`), never a command-line
+argument. Use `--url HTTPS_ORIGIN` and optionally `--ca-file PATH` for a local issuer.
+Real-provider runs additionally require `--allow-live` and an adequate existing
+server allowance. The runner never raises that allowance.
+
+The included 20-case dataset in `evals/campus/development.json` is author-created
+synthetic **development** material. Its automated assertions test selected controls;
+passing them is not a judgment that every reply is helpful or correct. The small
+retrieval subset is not a campus benchmark. Preserve these examples for regression,
+then create a separate, frozen 40–60-case campus holdout with staff review. Include
+unfamiliar wording, missing/conflicting documents, prompt injection, corrections,
+comparison devices, interruptions, source permissions and appropriate escalation.
+
 ### Opening the invited pilot
 
 Before real students or staff enter the pilot, require:
@@ -98,6 +130,11 @@ Before real students or staff enter the pilot, require:
    provider failure behavior, inference kill switch and rollback to the prior
    reviewed release/corpus. `/api/ready` proves service configuration and accessible
    content, not model quality or permission to launch.
+
+Pilot history uses the invited OIDC identity and the same ownership/deletion checks
+as chat. Handoffs remain **drafts, not submitted tickets**. Copying or opening an
+email does not confirm delivery. A future ticket-system connector must return an
+actual submission receipt before the UI can claim a ticket was submitted.
 
 | Part | Stack | Path |
 |---|---|---|

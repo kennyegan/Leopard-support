@@ -46,6 +46,31 @@ jobs:
       - run: .venv/bin/python scripts/pilot/operations.py
       - run: .venv/bin/python scripts/pilot/quotas.py
       - run: .venv/bin/python scripts/pilot/faults.py
+      - name: Configure the synthetic grounded campus flow
+        run: |
+          .venv/bin/python - <<'PY'
+          from pathlib import Path
+          updates = {
+              "AGENT_MODE": "grounded",
+              "CORPUS_VERSION": "synthetic-campus-flow-v1",
+              "USER_TURNS_PER_HOUR": "200",
+              "GLOBAL_TURNS_PER_HOUR": "2000",
+              "USER_REQUESTS_PER_MINUTE": "240",
+          }
+          for name in ("runtime.env", "operator.env"):
+              path = Path(".runtime/pilot") / name
+              lines = [line for line in path.read_text().splitlines() if line.split("=", 1)[0] not in updates]
+              path.write_text("\n".join(lines + [f"{k}={v}" for k, v in updates.items()]) + "\n")
+          PY
+          docker compose --profile operations --env-file .runtime/pilot/compose.env -f infra/pilot.compose.yaml -f infra/qualification.compose.yaml run --rm release
+          docker compose --profile operations --env-file .runtime/pilot/compose.env -f infra/pilot.compose.yaml -f infra/qualification.compose.yaml run --rm release python -m app.pilot_admin invite alice@example.test --audience student
+          docker compose --profile operations --env-file .runtime/pilot/compose.env -f infra/pilot.compose.yaml -f infra/qualification.compose.yaml run --rm release python -m app.pilot_admin invite bob@example.test --audience staff
+          docker compose --env-file .runtime/pilot/compose.env -f infra/pilot.compose.yaml -f infra/qualification.compose.yaml up -d --wait --no-deps --force-recreate api api2
+      - run: node scripts/pilot/campus_browser.mjs
+        env:
+          PILOT_BROWSER_CHANNEL: chromium
+          CAMPUS_QUALIFICATION_URL: https://localhost:3443
+          CAMPUS_EVAL_CA_FILE: .runtime/pilot/tls/trust.pem
       - uses: actions/upload-artifact@v4
         if: always()
         with:

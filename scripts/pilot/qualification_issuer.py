@@ -6,15 +6,19 @@ import html
 import os
 import secrets
 import time
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 
 app = FastAPI(docs_url=None, redoc_url=None)
-ISSUER = "https://issuer:9443"
-REDIRECT = "https://localhost:3443/api/auth/callback"
+ISSUER = os.environ.get("QUALIFICATION_ISSUER", "https://issuer:9443")
+REDIRECT = os.environ.get("QUALIFICATION_WEB_ORIGIN", "https://localhost:3443") + "/api/auth/callback"
+for url in (ISSUER, REDIRECT):
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname not in {"localhost", "127.0.0.1", "issuer"}:
+        raise RuntimeError("Qualification identity provider is restricted to local HTTPS addresses")
 key = RSAKey.generate_key(parameters={"kid": "local-qualification"})
 codes = {}
 
