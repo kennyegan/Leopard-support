@@ -39,9 +39,9 @@ services:
         value: conversational
       # Real TechSpot articles; only served to verified @wit.edu accounts (ACCOUNT_DOMAIN).
       - key: CORPUS_VERSION
-        value: techspot-public-2026-10-27-r3
+        value: techspot-public-2026-10-27-r4
       - key: APPROVED_EXTERNAL_CORPUS_VERSION
-        value: techspot-public-2026-10-27-r3
+        value: techspot-public-2026-10-27-r4
       - key: ACCOUNT_DOMAIN
         value: wit.edu
       # Lifetime cap on external calls; also raise provider_usage.authorized_limit in the database.

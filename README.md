@@ -229,7 +229,7 @@ The default browser suite (`chat`, `audit`) expects the classic dialogue: `DIALO
    - Load into the hosted database from your machine (it embeds about 930 sections and stores the screenshots, which is too slow on the free API):
 
      ```sh
-     ACCOUNT_DOMAIN=wit.edu CORPUS_VERSION=techspot-public-2026-10-27-r3 DATABASE_URL='…' PYTHONPATH=apps/api .venv/bin/python -m app.ingest
+     ACCOUNT_DOMAIN=wit.edu CORPUS_VERSION=techspot-public-2026-10-27-r4 DATABASE_URL='…' PYTHONPATH=apps/api .venv/bin/python -m app.ingest
      ```
    - Then set `CORPUS_VERSION`, `APPROVED_EXTERNAL_CORPUS_VERSION` and `ACCOUNT_DOMAIN` on Render (render.yaml does this).
 
