@@ -545,6 +545,13 @@ def plan_turn(
                     value=None, status="unknown", message_id=user_message["id"], previous=None
                 )
         guides = retrieve(conn, text, state)
+        if not guides and state.category and not corpus_version().startswith("synthetic") and settings().app_mode == "demo":
+            # The interpreter's topic guess found nothing (e.g. a Zoom Room filed under "other").
+            # Search every topic and trust the strongest TechSpot match instead.
+            loose = retrieve(conn, text, state.model_copy(update={"category": None}))
+            if loose and loose[0].score >= settings().low_score:
+                state.category = loose[0].category
+                guides = [g for g in loose if g.category == state.category]
         state.missing_details = discriminators(guides, state)
         state.conflicting_guide_ids = [g.id for g in guides if not compatible(g, state)]
         decision = decide(

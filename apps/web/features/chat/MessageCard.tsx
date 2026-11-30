@@ -14,6 +14,14 @@ type Props = {
  onFeedback: (kind: FeedbackKind, value: string, reason?: string, comment?: string) => void;
 };
 
+// Where a linked reference lives, so a TechSpot link isn't called a vendor site.
+function referenceKind(url: string) {
+ const host = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+ if (host === 'techspot.wit.edu') return 'TechSpot article';
+ if (host.endsWith('papercut.com')) return 'PaperCut guide, linked from TechSpot';
+ return 'Official vendor site';
+}
+
 const quiet = ['status', 'explanation', 'service_error'];
 
 export function MessageCard({message: m, latest, busy, ratings, showProvider, realGuides, onReply, onRetry, onFeedback}: Props) {
@@ -42,7 +50,7 @@ export function MessageCard({message: m, latest, busy, ratings, showProvider, re
     {r.sources.map((s, i) => <Link className="source" key={s.section_id || s.id} href={s.href} target="_blank">
      <BookIcon/><span>{r.grounding?.length ? `[${i + 1}] ` : ''}{s.title}<small>{realGuides ? (s.id.startsWith('kb') ? `TechSpot article · ${s.id.split('-')[0].toUpperCase()}` : 'TechSpot instructions posted in the room') : s.is_synthetic === false ? 'Campus documentation' : 'Sample TechSpot guide'}</small></span><ExternalIcon/><span className="sr-only">(opens in a new tab)</span></Link>)}
     {r.references?.map(ref => <a className="official-reference" key={ref.url} href={ref.url} target="_blank" rel="noopener noreferrer">
-     <ExternalIcon/><span>{ref.title}<small>Official vendor site</small></span><span className="sr-only">(opens in a new tab)</span></a>)}
+     <ExternalIcon/><span>{ref.title}<small>{referenceKind(ref.url)}</small></span><span className="sr-only">(opens in a new tab)</span></a>)}
    </div>}
    {!!r.grounding?.length && <details className="citation-evidence">
     <summary>Supporting passages</summary>

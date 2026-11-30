@@ -214,8 +214,8 @@ label { font-weight: 600; font-size: 14px; }
 .outcome.ask { color: var(--gold-ink); background: var(--gold-wash); }
 .outcome.handoff { color: var(--warn); background: var(--warn-wash); }
 .steps { list-style: none; counter-reset: step; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
-.steps li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: baseline; }
-.steps li::before {
+.steps > li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: baseline; }
+.steps > li::before {
   content: counter(step); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
   border: 1.5px solid var(--line-strong); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; transform: translateY(-1px);
 }
@@ -384,7 +384,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .starters button.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: transparent; }
 
 /* Steps with their TechSpot screenshots */
-.steps li > div { min-width: 0; }
+.steps > li > div { min-width: 0; }
 .sub-points { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; color: var(--ink-soft); font-size: 0.95em; }
 .shots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .shot {
@@ -419,8 +419,8 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Parts of an article quoted in the chat */
 .part-heading { margin: 14px 0 -4px; font-weight: 650; font-size: 15.5px; }
-.steps.plain li { grid-template-columns: 10px 1fr; }
-.steps.plain li::before { content: ""; width: 6px; height: 6px; border: 0; border-radius: 50%; background: var(--gold-ink); transform: translateY(-3px); }
+.steps.plain > li { grid-template-columns: 10px 1fr; }
+.steps.plain > li::before { content: ""; width: 6px; height: 6px; border: 0; border-radius: 50%; background: var(--gold-ink); transform: translateY(-3px); }
 
 /* Dictation */
 .composer-actions { display: flex; align-items: center; gap: 6px; flex: none; }

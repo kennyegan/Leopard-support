@@ -305,3 +305,15 @@ def test_classroom_display_asks_how_to_connect_and_uses_the_room_instructions(cl
     assert airmedia["action"] == "ANSWER" and airmedia["sources"][0]["id"] == "room-media-airmedia"
     (hdmi,) = chat("need help displaying my screen through hdmi")
     assert hdmi["sources"][0]["id"] == "room-media-hdmi"
+
+
+def test_a_wrong_topic_guess_still_finds_the_matching_article(client, tmp_path, monkeypatch):
+    from app.llm import ScriptedProvider
+    from app.models import Interpretation
+    printing_corpus(tmp_path, monkeypatch)
+    # The interpreter files a printing question under email; the article must still be found.
+    monkeypatch.setattr(ScriptedProvider, "interpret", lambda self, text, state: Interpretation(category="email", request_type="how_to"))
+    student = signed("student@wit.edu")
+    sid = client.post("/api/sessions", json={"mode": "policy"}, headers=student).json()["id"]
+    reply = client.post(f"/api/sessions/{sid}/messages", json={"text": "Follow Me Printing pick up with my ID"}, headers=student).json()
+    assert reply["action"] != "HANDOFF"
