@@ -210,6 +210,10 @@ def printing_corpus(tmp_path, monkeypatch):
          "sections": [{"heading": "Printing from Library Computers", "text": text, "steps": ["Library computers can print PDFs."]},
                       {"heading": "Sign into your Wentworth account.", "text": text, "steps": ["Use your Wentworth username."]},
                       {"heading": "Printing your document", "text": text, "steps": ["Select Open and open your file.", "Select the printer icon."]}]},
+        *[{"id": f"kb0010183-{name.lower()}", "title": "Installing Printers on your personal device", "category": "printing",
+           "applicability": {"os": name}, "request_types": ["troubleshoot", "how_to"],
+           "sections": [{"heading": "Set up printing on your device", "text": text, "steps": [f"{name} step one.", f"{name} step two."],
+                         "workflow": walk(2, "Did it print?")}]} for name in ("Windows", "macOS")],
         {"id": "kb0010180", "title": "Follow Me Printing", "category": "printing", "applicability": {},
          "request_types": ["troubleshoot", "how_to"],
          "sections": [{"heading": "Follow Me Printing", "text": text, "steps": ["Tap your ID at any Follow Me printer."]}]},
@@ -259,3 +263,17 @@ def test_printing_something_else_still_gets_an_answer(client, tmp_path, monkeypa
     plot = client.post("/api/sessions", json={"mode": "policy"}, headers=student).json()["id"]
     first = client.post(f"/api/sessions/{plot}/messages", json={"text": "How much does printing cost on my quota?"}, headers=student).json()
     assert first["rule"] != "choose_article" or "What are you printing from?" not in first["text"]
+
+
+def test_own_device_asks_which_system_then_walks_its_steps(client, tmp_path, monkeypatch):
+    printing_corpus(tmp_path, monkeypatch)
+    student = signed("student@wit.edu")
+    sid = client.post("/api/sessions", json={"mode": "policy"}, headers=student).json()["id"]
+    say = lambda text: client.post(f"/api/sessions/{sid}/messages", json={"text": text}, headers=student).json()
+    say("I need help with printing")
+    ask = say("My own laptop, phone or tablet")
+    assert ask["action"] == "ASK" and ask["rule"] == "choose_system"
+    assert ask["options"] == ["Windows", "macOS", "I'm not sure"]
+    step = say("macOS")
+    assert step["sources"][0]["id"] == "kb0010183-macos" and step["steps"] == ["macOS step one."]
+    assert "Done" in step["options"]

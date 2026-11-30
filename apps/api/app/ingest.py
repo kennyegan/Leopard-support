@@ -214,6 +214,9 @@ def validate_corpus(corpus):
                     not in (
                         set(cfg.campus_source_hosts)
                         if campus
+                        # Vendor guides TechSpot itself links to.
+                        else {"www.papercut.com"}
+                        if real
                         else {"www.autodesk.com", "manage.autodesk.com", "help.autodesk.com"}
                     )
                     or url.username
@@ -239,6 +242,7 @@ def ingest(path=None):
             # Kept in the private repository only; see README.
             "techspot-public-2026-10-27-r3": "../techspot_public/techspot-public-2026-10-27-r3.json",
             "techspot-public-2026-10-27-r4": "../techspot_public/techspot-public-2026-10-27-r4.json",
+            "techspot-public-2026-10-27-r5": "../techspot_public/techspot-public-2026-10-27-r5.json",
         }[settings().corpus_version]
         path = ROOT / "fixtures/synthetic_guides" / filename
     corpus = load(Path(path))

@@ -127,6 +127,8 @@ def wording(decision, extracted, state, guide=None):
             "so they skipped the lead-up. I can take you through that article from the start, "
             "or you can tell me more about what you’re trying to do, such as which computer you’re using."
         )
+    if decision.rule == "choose_system":
+        return decision.question
     if decision.rule == "choose_article":
         return decision.question or "TechSpot has a few articles that could fit. Which one is closest to what you need?"
     if decision.rule == "article_end":
@@ -171,6 +173,13 @@ def wording(decision, extracted, state, guide=None):
         if decision.rule == "read_section":
             return f"Here’s the next part of TechSpot’s “{guide.title}”."
         return " ".join(x for x in [acknowledgement, f"This part of TechSpot’s “{guide.title}” looks closest. Tap Next part to keep going, or tell me if this isn’t what you meant."] if x)
+    if real and guide.workflow and decision.action == "ANSWER" and decision.rule == "chosen_article" and guide.applicability.get("os") and guide.references:
+        intro = (
+            f"Let’s set up printing on your {guide.applicability['os']} device one step at a time. "
+            "TechSpot sends you to PaperCut’s guide for this, so the steps come from there, with Wentworth’s sign-in and pick-up added. "
+            "Tell me when each step is done."
+        )
+        return " ".join(x for x in [acknowledgement, intro] if x)
     if real and guide.workflow and decision.action == "ANSWER":
         intro = f"Let’s go through TechSpot’s “{guide.title}” one step at a time. Tell me when each step is done and I’ll give you the next one."
         return " ".join(x for x in [acknowledgement, intro] if x)

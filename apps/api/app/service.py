@@ -269,6 +269,18 @@ def article_ticket(state, titles):
     return redact("\n".join(x for x in lines if x is not None))
 
 
+def system_variants(conn, source_id):
+    """{"Windows": "kb0010183-windows", ...} when an article is stored once per system."""
+    rows = conn.execute(
+        "SELECT id FROM articles WHERE corpus_version=%s AND id LIKE %s ORDER BY id",
+        (corpus_version(), source_id + "-%"),
+    ).fetchall()
+    names = {"windows": "Windows", "macos": "macOS", "ios": "iOS", "android": "Android", "linux": "Linux"}
+    found = {names[r["id"].rsplit("-", 1)[1]]: r["id"] for r in rows if r["id"].rsplit("-", 1)[1] in names}
+    order = ["Windows", "macOS", "iOS", "Android", "Linux"]
+    return {k: found[k] for k in order if k in found}
+
+
 def article_titles(conn, state):
     # Only the signed-in TechSpot corpus uses this ticket layout; other corpora keep theirs.
     if not conn.execute(
@@ -561,9 +573,24 @@ def plan_turn(
             guides.append(guide)
         if conversational and decision.action != "HANDOFF":
             picked = None
-            if state.chosen_guide:
+            if state.pending_route and state.details.os and not state.chosen_guide:
+                state.chosen_guide = f"{state.pending_route}-{state.details.os.lower()}"
+                state.pending_route = None
+            systems = system_variants(conn, state.chosen_guide) if state.chosen_guide else {}
+            if systems and not state.details.os:
+                # This article differs by system: ask which one before showing any steps.
+                state.pending_route = state.chosen_guide
+                decision = Decision(
+                    action="ASK",
+                    rule="choose_system",
+                    field="os",
+                    question="Which system is it on? iOS means an iPhone or iPad.",
+                    options=list(systems) + ["I'm not sure"],
+                )
+            elif state.chosen_guide:
+                chosen = systems.get(state.details.os, state.chosen_guide) if systems else state.chosen_guide
                 # The student picked an article: start at its procedure, or at its beginning.
-                picked = load_procedure(conn, state.chosen_guide) or load_guide(conn, state.chosen_guide)
+                picked = load_procedure(conn, chosen) or load_guide(conn, chosen)
                 rule = "chosen_article"
             elif state.read_request and state.reading:
                 picked = load_section(conn, state.reading, state.read_request)

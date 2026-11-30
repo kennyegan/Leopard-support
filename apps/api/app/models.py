@@ -164,6 +164,8 @@ class State(Strict):
     # and the section being read when an article has no numbered procedure.
     offered_guides: dict[str, str] = Field(default_factory=dict)
     chosen_guide: str | None = None
+    # An article with one entry per system (e.g. kb0010183-macos), waiting for the student's system.
+    pending_route: str | None = None
     reading: str | None = None
     read_request: Literal["first", "next"] | None = None
     explanation_count: int = 0
