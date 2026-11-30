@@ -62,7 +62,7 @@ export function SourceView({id, version, section}: {id: string; version?: string
   return start;
  });
  return <>
-  <p className="doc-kind"><BookIcon size={14}/> {real ? (first.content_owner ? 'Campus documentation' : `TechSpot article ${id.split('-')[0].toUpperCase()}`) : 'Synthetic source guide'}</p>
+  <p className="doc-kind"><BookIcon size={14}/> {real ? (first.content_owner ? 'Campus documentation' : (id.startsWith('kb') ? `TechSpot article ${id.split('-')[0].toUpperCase()}` : 'TechSpot instructions posted in classrooms')) : 'Synthetic source guide'}</p>
   <h1>{first.title}</h1>
   {real && first.content_owner && <p className="meta">Reviewed by {first.content_owner}. Last reviewed {first.reviewed_at}; review due {first.review_due}.</p>}
   {real

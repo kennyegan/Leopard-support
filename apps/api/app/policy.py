@@ -14,6 +14,14 @@ PRINT_ROUTES = {
 }
 OTHER_PRINTING = r"plott|poster|quota|papercut|fenway|cost|price|money|refund|scan|club"
 
+# Showing a screen in a classroom: TechSpot's posted room instructions, by connection.
+ROOM_ROUTES = {"With an HDMI cable": "room-media-hdmi", "Wirelessly with AirMedia": "room-media-airmedia"}
+ROOM_DISPLAY = (
+    r"projector|epson|airmedia|air media|crestron|hdmi|touch ?panel|wireless present"
+    r"|\b(?:display|show|share|cast|mirror|project|present|connect)\w*\b.{0,40}\b(?:screen|laptop|computer|ipad|phone)\b.{0,40}\b(?:tv|projector|display|board|screen|wall|room|classroom)"
+    r"|\b(?:screen|laptop)\b.{0,30}\b(?:on|to) the (?:tv|projector|display|board|wall)"
+)
+
 CLOSE = 0.04  # similarity gap within which two articles count as equally good matches
 
 WIFI_SYMPTOMS = [
@@ -209,6 +217,28 @@ def conversational_decision(state, extracted, guides, *, high=0.75, low=0.55, ac
                 response_kind="explanation" if best.content_kind == "information" else "guide",
             )
 
+    if (
+        not settings().corpus_version.startswith("synthetic")
+        and re.search(ROOM_DISPLAY, state.problem_text, re.I)
+        and not state.last_guide
+        and "article" not in blocked
+    ):
+        # The student said how they want to connect: go straight there. Otherwise ask.
+        if re.search(r"airmedia|air media|wireless", state.problem_text, re.I):
+            state.chosen_guide = ROOM_ROUTES["Wirelessly with AirMedia"]
+            return Decision(action="ANSWER", rule="chosen_article")
+        if re.search(r"hdmi|cable", state.problem_text, re.I):
+            state.chosen_guide = ROOM_ROUTES["With an HDMI cable"]
+            return Decision(action="ANSWER", rule="chosen_article")
+        if len(state.questions) < 3:
+            return Decision(
+                action="ASK",
+                rule="choose_article",
+                field="article",
+                question="Classroom display, got it. How do you want to connect your device?",
+                offered=ROOM_ROUTES,
+                options=list(ROOM_ROUTES) + ["Something else"],
+            )
     if state.category is None:
         for field in ("category", "symptom", "device"):
             if field not in blocked and (field == "category" or not getattr(state.details, field)):

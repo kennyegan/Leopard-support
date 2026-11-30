@@ -277,3 +277,31 @@ def test_own_device_asks_which_system_then_walks_its_steps(client, tmp_path, mon
     step = say("macOS")
     assert step["sources"][0]["id"] == "kb0010183-macos" and step["steps"] == ["macOS step one."]
     assert "Done" in step["options"]
+
+
+def test_classroom_display_asks_how_to_connect_and_uses_the_room_instructions(client, tmp_path, monkeypatch):
+    version = "techspot-test-" + uuid4().hex[:8]
+    step = lambda name: {"heading": name, "text": "Classroom media instructions.", "steps": [f"{name} step one.", f"{name} step two."],
+                         "workflow": walk(2, "Is your screen showing on the display?")}
+    guides = [{"id": rid, "title": f"Classroom Media Instructions: {rid}", "category": "software", "source_url": "https://techspot.wit.edu/techspot",
+               "posted_notice": True, "is_synthetic": False, "applicability": {}, "request_types": ["troubleshoot", "how_to", "setup", "access", "install"],
+               "sections": [step(rid)]} for rid in ("room-media-hdmi", "room-media-airmedia")]
+    path = tmp_path / "rooms.json"
+    path.write_text(json.dumps({"version": version, "permission": {"audience": "wentworth signed-in", "approved_by": "test"}, "guides": guides}))
+    monkeypatch.setattr(settings(), "account_domain", "wit.edu")
+    ingest(path)
+    monkeypatch.setattr(settings(), "corpus_version", version)
+    monkeypatch.setattr(settings(), "dialogue_mode", "conversational")
+    student = signed("student@wit.edu")
+
+    def chat(*texts):
+        sid = client.post("/api/sessions", json={"mode": "policy"}, headers=student).json()["id"]
+        return [client.post(f"/api/sessions/{sid}/messages", json={"text": t}, headers=student).json() for t in texts]
+
+    ask, step1 = chat("im in a classroom and need help connecting my screen to the epson", "With an HDMI cable")
+    assert ask["rule"] == "choose_article" and "How do you want to connect" in ask["text"]
+    assert step1["sources"][0]["id"] == "room-media-hdmi" and step1["steps"] == ["room-media-hdmi step one."]
+    (airmedia,) = chat("need help displaying my screen to airmedia")
+    assert airmedia["action"] == "ANSWER" and airmedia["sources"][0]["id"] == "room-media-airmedia"
+    (hdmi,) = chat("need help displaying my screen through hdmi")
+    assert hdmi["sources"][0]["id"] == "room-media-hdmi"

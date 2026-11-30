@@ -604,6 +604,7 @@ def plan_turn(
             if picked:
                 guide = picked
                 guides.append(picked)
+                state.category = picked.category
                 decision = Decision(action="ANSWER", rule=rule, guide_id=picked.id)
         state.chosen_guide = None
         state.read_request = None

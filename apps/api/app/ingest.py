@@ -17,6 +17,7 @@ from .privacy import redact
 from .retrieval import MODEL, embedder, vector_literal
 
 REAL_AUDIENCE = "wentworth signed-in"
+TECHSPOT_HOME = "https://techspot.wit.edu/techspot"
 TECHSPOT_ARTICLE = "https://techspot.wit.edu/techspot?id=kb_article_view&sysparm_article="
 
 
@@ -124,7 +125,9 @@ def validate_corpus(corpus):
             raise ValueError("Article IDs must be unique URL-safe identifiers")
         seen.add(article["id"])
         if real:
-            if article.get("is_synthetic") or not article["source_url"].startswith(TECHSPOT_ARTICLE):
+            # TechSpot articles, or instructions TechSpot posts in rooms (no article page of their own).
+            posted = article.get("posted_notice") and article["source_url"] == TECHSPOT_HOME
+            if article.get("is_synthetic") or not (article["source_url"].startswith(TECHSPOT_ARTICLE) or posted):
                 raise ValueError("The approved real corpus accepts TechSpot articles only")
         elif not campus and (
             not article.get("is_synthetic") or article["source_url"] != "demo://" + article["id"]
@@ -215,7 +218,7 @@ def validate_corpus(corpus):
                         set(cfg.campus_source_hosts)
                         if campus
                         # Vendor guides TechSpot itself links to.
-                        else {"www.papercut.com"}
+                        else {"www.papercut.com", "techspot.wit.edu"}
                         if real
                         else {"www.autodesk.com", "manage.autodesk.com", "help.autodesk.com"}
                     )
@@ -243,6 +246,7 @@ def ingest(path=None):
             "techspot-public-2026-10-27-r3": "../techspot_public/techspot-public-2026-10-27-r3.json",
             "techspot-public-2026-10-27-r4": "../techspot_public/techspot-public-2026-10-27-r4.json",
             "techspot-public-2026-10-27-r5": "../techspot_public/techspot-public-2026-10-27-r5.json",
+            "techspot-public-2026-10-27-r6": "../techspot_public/techspot-public-2026-10-27-r6.json",
         }[settings().corpus_version]
         path = ROOT / "fixtures/synthetic_guides" / filename
     corpus = load(Path(path))
