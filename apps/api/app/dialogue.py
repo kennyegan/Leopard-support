@@ -128,7 +128,7 @@ def wording(decision, extracted, state, guide=None):
             "or you can tell me more about what you’re trying to do, such as which computer you’re using."
         )
     if decision.rule == "choose_article":
-        return "TechSpot has a few articles that could fit. Which one is closest to what you need?"
+        return decision.question or "TechSpot has a few articles that could fit. Which one is closest to what you need?"
     if decision.rule == "article_end":
         return "That was the last part of the article. Did it answer your question?"
     if decision.rule == "explain_previous":

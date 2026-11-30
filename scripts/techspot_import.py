@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image
 
-VERSION = "techspot-public-2026-10-27-r3"
+VERSION = "techspot-public-2026-10-27-r4"
 BASE = "https://techspot.wit.edu/techspot?id=kb_article_view&sysparm_article="
 WORDS = 300
 MAX_STEPS = 12  # walked through one at a time
@@ -39,6 +39,9 @@ REVIEWED = {
     "KB0010189": {"request_types": INFO},
     "KB0010207": {"request_types": INFO},
     "KB0010208": {"request_types": INFO},
+    # Every step of this procedure sits under its own heading; read the headings from the
+    # third section on as one numbered procedure.
+    "KB0010653": {"headings_as_steps": 2},
     "KB0010200": {"category": "software"},
     "KB0010026": {"category": "software"},
 }
@@ -316,6 +319,21 @@ def request_types(title, kb_category):
     return REQUESTS
 
 
+def headings_as_steps(sections, keep):
+    """Merge one-step-per-heading sections into a single procedure; earlier sections stay as they are."""
+    head, rest = sections[:keep], sections[keep:]
+    steps, images = [], []
+    for s in rest:
+        points = [x for x in s["steps"] if x != s["heading"]]
+        steps.append(s["heading"].rstrip(".") + "." + "".join("\n• " + x for x in points))
+        images.append(s.get("images", []) + [i for row in s.get("step_images", []) for i in row])
+    merged = {"heading": "Step by step", "text": "Step by step", "steps": steps[:MAX_STEPS],
+              "step_images": images[:MAX_STEPS], "images": [], "procedure": True}
+    for x in head:
+        x["procedure"] = False
+    return head + [merged]
+
+
 class Images:
     """Screenshots referenced by the articles, re-encoded small enough to serve from the database."""
 
@@ -367,6 +385,8 @@ def main(source, target):
             if not sections:
                 print("skipped (no usable text):", a["number"], title)
                 break
+            if review.get("headings_as_steps"):
+                sections = headings_as_steps(sections, review["headings_as_steps"])
             for section in sections:
                 if section.pop("procedure"):
                     section["workflow"] = walkthrough(section, kind, requests[0])

@@ -44,7 +44,7 @@ def contextual_reply(state, extracted, text):
 
 
 READING = {"start from the beginning": "first", "next part": "next"}
-NONE_OF_THESE = "none of these"
+NONE_OF_THESE = ("none of these", "something else")
 ANSWERED = "that answers it"
 
 
@@ -68,7 +68,7 @@ def article_reply(state, extracted, text, reply):
             # Typed instead of tapped: "library computers" still picks that article.
             partial = [i for title, i in state.offered_guides.items() if reply in title.casefold()]
             chosen = partial[0] if len(partial) == 1 else None
-        if chosen or reply == NONE_OF_THESE:
+        if chosen or reply in NONE_OF_THESE:
             neutral(extracted)
             state.chosen_guide = chosen
             state.offered_guides = {}
@@ -92,7 +92,7 @@ def quick_reply(state, text):
         return False
     reply = text.casefold().strip().rstrip(".!?")
     if state.offered_guides and (
-        reply == NONE_OF_THESE or any(t.casefold().rstrip(".!?") == reply for t in state.offered_guides)
+        reply in NONE_OF_THESE or any(t.casefold().rstrip(".!?") == reply for t in state.offered_guides)
     ):
         return True
     if state.reading and not state.active_guide and (reply in READING or reply == ANSWERED):

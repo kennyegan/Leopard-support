@@ -4,6 +4,16 @@ from .config import settings
 from .workflow import install_question, pending_decision, relevant_to_task
 from .config import settings
 
+# Printing depends on what the student prints from, so ask that instead of listing article titles.
+# Each answer opens the TechSpot article for that route.
+PRINT_ROUTES = {
+    "A library or lab computer": "kb0010653",
+    "My own laptop, phone or tablet": "kb0010183",
+    "A Wentworth Windows laptop": "kb0010182",
+    "A Wentworth Mac": "kb0010873",
+}
+OTHER_PRINTING = r"plott|poster|quota|papercut|fenway|cost|price|money|refund|scan|club"
+
 CLOSE = 0.04  # similarity gap within which two articles count as equally good matches
 
 WIFI_SYMPTOMS = [
@@ -231,6 +241,24 @@ def conversational_decision(state, extracted, guides, *, high=0.75, low=0.55, ac
         if all(v == "any" or getattr(state.details, k, None) == v for k, v in g.applicability.items())
     ]
     eligible = [g for g in complete if g.score >= low]
+    if (
+        real
+        and state.category == "printing"
+        and state.request_type in ("how_to", "troubleshoot", "setup", "access")
+        and "article" not in blocked
+        and not state.last_guide
+        and not state.failures
+        and not re.search(OTHER_PRINTING, state.problem_text, re.I)
+        and len(state.questions) < 3
+    ):
+        return Decision(
+            action="ASK",
+            rule="choose_article",
+            field="article",
+            question="What are you printing from? That decides how you send it to a Wentworth printer.",
+            offered=PRINT_ROUTES,
+            options=list(PRINT_ROUTES) + ["Something else"],
+        )
     if eligible:
         best = max(eligible, key=lambda g: g.score)
         # Several different TechSpot articles fit about equally well: let the student pick

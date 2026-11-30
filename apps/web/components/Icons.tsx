@@ -5,6 +5,7 @@ const base = (size = 18) => ({
 });
 
 export const SendIcon = ({size}: IconProps) => <svg {...base(size)}><path d="M12 19V5M6 11l6-6 6 6"/></svg>;
+export const MicIcon = ({size}: IconProps) => <svg {...base(size)}><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>;
 export const PlusIcon = ({size}: IconProps) => <svg {...base(size)}><path d="M12 5v14M5 12h14"/></svg>;
 export const ExternalIcon = ({size = 14}: IconProps) => <svg {...base(size)}><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>;
 export const ThumbUpIcon = ({size}: IconProps) => <svg {...base(size)}><path d="M7 10v10H4V10h3zM7 10l4-7a2 2 0 0 1 3 2l-1 4h6a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17.7 20H7"/></svg>;

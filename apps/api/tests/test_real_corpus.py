@@ -224,15 +224,16 @@ def printing_corpus(tmp_path, monkeypatch):
     monkeypatch.setattr(settings(), "dialogue_mode", "conversational")
 
 
-def test_broad_question_offers_articles_then_reads_the_chosen_one_from_its_start(client, tmp_path, monkeypatch):
+def test_printing_asks_what_you_print_from_then_reads_that_article_from_its_start(client, tmp_path, monkeypatch):
     printing_corpus(tmp_path, monkeypatch)
     student = signed("student@wit.edu")
     sid = client.post("/api/sessions", json={"mode": "policy"}, headers=student).json()["id"]
     say = lambda text: client.post(f"/api/sessions/{sid}/messages", json={"text": text}, headers=student).json()
-    first = say("How do I print on campus?")
+    first = say("Im in beatty and want to print out a document")
     assert first["action"] == "ASK" and first["rule"] == "choose_article"
-    assert {"Printing from Library Computers", "Follow Me Printing", "None of these"} <= set(first["options"])
-    start = say("Printing from Library Computers")
+    assert first["text"].startswith("What are you printing from?")
+    assert {"A library or lab computer", "My own laptop, phone or tablet", "Something else"} <= set(first["options"])
+    start = say("A library or lab computer")
     assert start["steps"] == ["Library computers can print PDFs."] and "Next part" in start["options"]
     part = say("Next part")
     assert part["heading"] == "Sign into your Wentworth account." and part["steps"] == ["Use your Wentworth username."]
@@ -244,3 +245,17 @@ def test_broad_question_offers_articles_then_reads_the_chosen_one_from_its_start
     say("Next part")
     assert say("Next part")["rule"] == "article_end"
     assert say("That answers it")["state"]["outcome"] == "resolved"
+
+
+def test_printing_something_else_still_gets_an_answer(client, tmp_path, monkeypatch):
+    printing_corpus(tmp_path, monkeypatch)
+    student = signed("student@wit.edu")
+    sid = client.post("/api/sessions", json={"mode": "policy"}, headers=student).json()["id"]
+    say = lambda text: client.post(f"/api/sessions/{sid}/messages", json={"text": text}, headers=student).json()
+    assert say("How do I print a document?")["rule"] == "choose_article"
+    reply = say("Something else")
+    assert reply["action"] == "ANSWER" and reply["sources"]
+    assert "How much" not in reply["text"]
+    plot = client.post("/api/sessions", json={"mode": "policy"}, headers=student).json()["id"]
+    first = client.post(f"/api/sessions/{plot}/messages", json={"text": "How much does printing cost on my quota?"}, headers=student).json()
+    assert first["rule"] != "choose_article" or "What are you printing from?" not in first["text"]

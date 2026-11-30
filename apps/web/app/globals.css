@@ -421,3 +421,12 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .part-heading { margin: 14px 0 -4px; font-weight: 650; font-size: 15.5px; }
 .steps.plain li { grid-template-columns: 10px 1fr; }
 .steps.plain li::before { content: ""; width: 6px; height: 6px; border: 0; border-radius: 50%; background: var(--gold-ink); transform: translateY(-3px); }
+
+/* Dictation */
+.composer-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.mic { width: 40px; min-height: 40px; padding: 0; border-radius: 50%; background: transparent; color: var(--ink-soft); border-color: transparent; }
+.mic:hover:not(:disabled) { background: var(--sunk); color: var(--ink); }
+.mic.listening { background: var(--danger); color: #fff; border-color: var(--danger); animation: mic-pulse 1.4s ease-in-out infinite; }
+.mic.listening:hover:not(:disabled) { background: var(--danger); color: #fff; }
+@keyframes mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent); } 50% { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) { .mic.listening { animation: none; } }

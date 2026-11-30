@@ -238,6 +238,7 @@ def ingest(path=None):
             "synthetic-campus-flow-v1": "campus_flow.json",
             # Kept in the private repository only; see README.
             "techspot-public-2026-10-27-r3": "../techspot_public/techspot-public-2026-10-27-r3.json",
+            "techspot-public-2026-10-27-r4": "../techspot_public/techspot-public-2026-10-27-r4.json",
         }[settings().corpus_version]
         path = ROOT / "fixtures/synthetic_guides" / filename
     corpus = load(Path(path))
