@@ -143,6 +143,49 @@ actual submission receipt before the UI can claim a ticket was submitted.
 | Database migrations | SQL, applied by ingest | `infra/migrations` |
 | Synthetic guides | JSON | `fixtures/synthetic_guides` |
 
+## Repository layout
+
+```
+Leopard-support/
+├── apps/
+│   ├── api/                 FastAPI service (Python)
+│   │   ├── app/             turns, policy, retrieval, ingest, accounts, grounding
+│   │   ├── skills/          interpreter instructions per support skill
+│   │   └── tests/           pytest suites (237 tests)
+│   └── web/                 Next.js 16 interface (TypeScript)
+│       ├── app/             routes: chat, sources/[id], team, auth/finish
+│       ├── features/        chat, shell (sign-in, history), sources
+│       ├── components/      icons, logo, step list, screenshots
+│       ├── lib/             API client, Firebase account, dictation
+│       └── tests/           Playwright browser tests (21 tests)
+├── infra/
+│   ├── migrations/          SQL migrations, applied by `make ingest`
+│   ├── api.Dockerfile       API image (used by Render)
+│   └── *.compose.yaml       local database and pilot stacks
+├── fixtures/
+│   ├── synthetic_guides/    public test guides (used by default)
+│   └── techspot_public/     TechSpot articles (team's private copy only)
+├── evals/                   frozen conversation sets and runner
+├── scripts/                 import, evaluation, verification, pilot operations
+├── docs/                    recorded results and screenshots
+├── render.yaml              API deployment blueprint
+├── Makefile                 setup, db, ingest, dev
+└── .env.example             every setting, with safe defaults
+```
+
+Key backend modules in `apps/api/app/`:
+
+| Module | Role |
+|---|---|
+| `main.py` | HTTP routes |
+| `service.py` | one chat turn: interpret, retrieve, decide, reply |
+| `interpretation.py`, `llm.py` | message interpretation and model providers (Gemini, OpenRouter, offline rules) |
+| `retrieval.py` | applicability filters, then pgvector ranking |
+| `policy.py`, `dialogue.py`, `workflow.py` | ask / walk through / switch article / hand off |
+| `ingest.py`, `kb_images.py` | corpus import, embeddings and screenshots |
+| `accounts.py`, `auth.py` | Firebase and pilot sign-in, history ownership |
+| `grounding.py`, `evidence.py` | citation checks for the grounded pilot mode |
+
 ## Run locally
 
 Requirements: Python 3.11 with [uv](https://docs.astral.sh/uv/), Node 22+, and PostgreSQL 16+ with pgvector. You can use Docker (`make db`) or a local install listening on `127.0.0.1:55432` with the credentials from `.env.example`.
