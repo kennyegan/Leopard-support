@@ -1,4 +1,8 @@
-# Leopard Support
+<p align="center">
+  <img src="apps/web/app/icon.svg" alt="Leopard Support icon" width="120">
+</p>
+
+<h1 align="center">Leopard Support</h1>
 
 Conversational IT support for Wentworth Institute of Technology. Students and staff describe a tech problem in their own words and get step-by-step help grounded in TechSpot guides. When a detail is missing, the app asks one specific question. When a person is needed, it drafts a ticket (device, error, steps already tried) to hand to TechSpot.
 
